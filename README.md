@@ -50,7 +50,7 @@ The workflow is the upstream recovery sequence, not a new firmware or certificat
 6. Put the original value back — delete the key when it was `null`, otherwise put the saved value — and read it back to verify.
 7. Wait for the controller state to settle, take an **AFTER** snapshot, and produce the upstream-style PASS / REVIEW_REQUIRED checks and report.
 
-It does **not** flash firmware, copy controller certificates, serials, or identities, patch Meta APKs, change the Quest OS image, or change the bootloader. The only headset mutation is the temporary DeviceConfig value, which is restored and read back.
+Without the optional v2.10 Shell workaround described below, the app does **not** flash firmware, copy controller certificates, serials, or identities, patch Meta APKs, change the Quest OS image, or change the bootloader. The normal flow's only headset mutation is the temporary DeviceConfig value, which is restored and read back.
 
 ## What you get on disk
 
@@ -87,11 +87,11 @@ Anything else is `REVIEW_REQUIRED`. Keep the generated files for review.
 ## Compatibility and limits
 
 - This is the upstream community workaround. It is not guaranteed to repair every controller. In particular, upstream issue [#2](https://github.com/moneymag14/QuestPro-Controller-Recovery/issues/2) reports a left-controller boot loop that did not recover.
-- Newer Horizon OS builds may enforce a DeviceConfig allowlist and return a `SecurityException` for this key. Upstream issue [#3](https://github.com/moneymag14/QuestPro-Controller-Recovery/issues/3) documents that. The macOS port detects this wording, shows a clear explanation, restores the original value, and marks the run `REVIEW_REQUIRED`. It does not attempt to bypass the allowlist.
+- Newer Horizon OS builds may enforce a DeviceConfig allowlist and return a `SecurityException` for this key. Upstream issue [#3](https://github.com/moneymag14/QuestPro-Controller-Recovery/issues/3) documents that. The macOS port detects this wording, shows a clear explanation, restores the original value, and marks the run `REVIEW_REQUIRED` by default. A tested, temporary Shell workaround for v2.10 is documented in [`docs/LATEST_HORIZON_WORKAROUND.md`](docs/LATEST_HORIZON_WORKAROUND.md): v2.10 removed `WRITE_DEVICE_CONFIG` from `com.android.shell`, while the signed v2.9 Shell still requests it. It is a privileged-package change, not a full OS downgrade; restore the original Shell after recovery.
 - Only the accepted pairing failure signature is validated. The `RECOVER` override exists because the upstream tool also allows it; it is not a recommendation.
 - The tool needs a working ADB connection to the **headset**. It cannot talk to the controller directly.
 - The build is universal (arm64 + x86_64) for macOS 13 or later. It was built and UI-tested on Apple-silicon macOS 27; the Intel slice has not been run on separate Intel hardware. No live Quest was attached during this port's build/test session, so the real pairing path still needs a live run on your hardware.
-- Firmware image files are not required. The port does not flash, unpack, or upload the extracted `QPro_*` images; it only uses the headset over ADB.
+- Firmware image files are not required by the app. The recovery app does not flash, unpack, or upload the extracted `QPro_*` images; it only uses the headset over ADB.
 
 ## Crash and interruption safety
 
