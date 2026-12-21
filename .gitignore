@@ -2,3 +2,12 @@
 Build/
 *.xcuserstate
 dist/*.app/
+node_modules/
+electron/dist/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.iml
+dist/QuestPro-Controller-Recovery-Electron-*.zip
+dist/QuestPro-Controller-Recovery-Android-USBHost.apk

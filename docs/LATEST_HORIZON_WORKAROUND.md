@@ -102,3 +102,19 @@ update the controller: the OTA file delivery is over Wi-Fi P2P, and the
 control/authentication path is a proprietary PulsaRpc/Zapper stack. An nRF
 sniffer might help study the low-level radio frames, but it cannot emulate the
 headset's Wi-Fi P2P server or its secure pairing credentials by itself.
+
+
+## Live result on the test Quest 2
+
+After the Shell workaround, the first pass paired successfully and triggered
+the controller's mandatory OTA. Because the app restored the gate as soon as
+the logcat window ended, the controller's post-OTA key exchange rejected the
+controller again. With the updated controller firmware, a second pass succeeded:
+the log contains `Peer cert valid?: true` and `KeyExchange succeeded for right
+controller`. After the gate returned to `false`, the right controller reported
+`Status: Active`, `TrackingStatus: POSITION`, `Tracking Level: 6dof`, and
+`Current state: Running`, with no `SECURITY_REJECTION`.
+
+The original Shell was then reinstalled, the gate was confirmed `false`, and
+no pending rollback record remained. The longer-term reconnect behavior after
+a headset reboot was not tested in this session.

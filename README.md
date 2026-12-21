@@ -1,10 +1,18 @@
-# Quest Pro Controller Recovery for macOS
+# Quest Pro Controller Recovery
 
 A native macOS port of the community [QuestPro-Controller-Recovery](https://github.com/moneymag14/QuestPro-Controller-Recovery) Windows utility (v1.3.3 beta, built around the v1.2 recovery core).
 
 It is intended for Meta Quest Touch Pro controllers that pair-fail with a secure-pairing error — for example a log that says `Peer cert valid?: false`, `LOCAL_SECURITY_REJECTION`, or `cms_secure_pair_rejection`. It reproduces the upstream workaround through ADB, with a guided macOS app in place of the PowerShell wizard.
 
 > Independent community tool. Not affiliated with Meta. No firmware is flashed.
+
+## Cross-platform builds
+
+- **macOS native app** — the original SwiftUI build described below.
+- **Electron desktop app** — macOS, Windows, and Linux; see [`electron/README.md`](electron/README.md). Build with `cd electron && npm install && npm test && npm start`.
+  - Ready builds: [macOS arm64](dist/QuestPro-Controller-Recovery-Electron-macOS-arm64.zip), [Windows x64](dist/QuestPro-Controller-Recovery-Electron-Windows-x64.zip), [Linux x64](dist/QuestPro-Controller-Recovery-Electron-Linux-x64.zip).
+- **Android USB-host companion** — a separate native Android app that uses USB-C OTG and AdbLib, no desktop required; see [`android/README.md`](android/README.md). Build with `bash android/build.sh` (JDK 17/21 and Android SDK 36). The debug-signed APK is [here](dist/QuestPro-Controller-Recovery-Android-USBHost.apk).
+- **iPhone** — the recovery cannot run there: iOS does not expose USB host/ADB access to apps. A phone browser/PWA could only show reports or instructions.
 
 | Connect | Diagnosis |
 | --- | --- |
