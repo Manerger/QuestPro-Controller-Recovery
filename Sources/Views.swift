@@ -334,7 +334,7 @@ private struct ConnectionView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     feature("Saves an untouched BEFORE snapshot of the headset's controller state.", icon: "doc.text.fill")
                     feature("Temporarily enables the pairing-recovery DeviceConfig gate only after recording its exact original value.", icon: "switch.2")
-                    feature("Captures logcat while you start the controller pairing attempt in Meta Horizon.", icon: "waveform")
+                    feature("Captures logcat while you start the controller pairing attempt in the Meta Horizon phone app.", icon: "waveform")
                     feature("Restores and verifies the original value, then saves an AFTER snapshot and a plain-text report.", icon: "arrow.uturn.backward.circle.fill")
                     Divider().padding(.vertical, 2)
                     Text("It does not flash firmware, copy certificates or controller IDs, patch Meta apps, or modify the Quest OS image.")
@@ -554,7 +554,7 @@ private struct ConsentView: View {
                     NumberedRow(number: 1, title: "Take a BEFORE snapshot", text: "Read the headset's controller state for the side you select. Nothing is changed in this step.")
                     NumberedRow(number: 2, title: "Check the known failure signature", text: "The expected pattern includes SECURITY_REJECTION, a blocked controller, and TrackingStatus: NONE. The Windows tool lets you type RECOVER to proceed when it is absent.")
                     NumberedRow(number: 3, title: "Record the original gate, then enable it temporarily", text: "The gate is oculus_shared_os_services / oculus_mobile_bypass_permissive_pairing. Its exact value is saved first, and a crash-safe rollback record is written.")
-                    NumberedRow(number: 4, title: "Capture your pairing attempt", text: "After the gate is enabled and logcat is running, you start the pairing attempt in Meta Horizon. The capture window is 60 seconds by default.")
+                    NumberedRow(number: 4, title: "Capture your pairing attempt", text: "After the gate is enabled and logcat is running, you start the pairing attempt in the Meta Horizon phone app. The capture window is 60 seconds by default.")
                     NumberedRow(number: 5, title: "Restore, verify, and report", text: "The original value is put back automatically, read back for verification, and an AFTER snapshot plus report are saved.")
                 }
             }
@@ -806,9 +806,9 @@ private struct ReadyView: View {
             Card("Set up in this order") {
                 VStack(alignment: .leading, spacing: 14) {
                     NumberedRow(number: 1, title: "Put only the \(side.rawValue.lowercased()) controller in pairing mode", text: side.pairingInstructions + " Do this close to the next step.")
-                    NumberedRow(number: 2, title: "Get Meta Horizon ready — do NOT start pairing yet", text: "Open the controller pairing screen on the headset so the next tap starts the pairing attempt.")
+                    NumberedRow(number: 2, title: "Get the Meta Horizon phone app ready — do NOT start pairing yet", text: "On your phone, open Meta Horizon → Menu → Devices → your headset → Headset settings → Controllers. Do not tap Pair new controller until the Mac timer is running.")
                     NumberedRow(number: 3, title: "Start the recovery capture here", text: "The app reads and records the original DeviceConfig value, temporarily enables it, clears old logcat, and starts capturing.")
-                    NumberedRow(number: 4, title: "Start pairing in Meta Horizon immediately", text: "When the large timer is shown, start the pairing attempt. Keep the headset connected until the app restores and reads back the original gate.")
+                    NumberedRow(number: 4, title: "Start pairing in the Meta Horizon phone app immediately", text: "When the large timer is shown, tap Pair new controller, choose Right, then hold Meta/Oculus + B until the controller LED blinks. Keep the headset connected until the app restores and reads back the original gate.")
                 }
             }
 
@@ -884,7 +884,7 @@ private struct CapturingView: View {
                             .accessibilityLabel("\(remaining) seconds remaining")
 
                             VStack(alignment: .leading, spacing: 8) {
-                                Text("Start the pairing attempt in Meta Horizon now.").font(.title3.weight(.semibold))
+                                Text("Start the pairing attempt in the Meta Horizon phone app now.").font(.title3.weight(.semibold))
                                 Text(side.pairingInstructions)
                                     .font(.subheadline.weight(.medium))
                                     .fixedSize(horizontal: false, vertical: true)

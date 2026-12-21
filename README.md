@@ -20,7 +20,9 @@ A ready-to-run build is included at [`dist/QuestPro-Controller-Recovery-macOS.zi
 2. Connect the Quest Pro by a data-capable USB cable. Unlock the headset.
 3. Make sure **Developer Mode** is enabled and **USB debugging** is authorized. On the headset, approve the USB debugging prompt (choose *Always allow from this computer*).
 4. Open the app. It searches for ADB in Homebrew, the Android SDK, and its own Application Support folder. If none is found, the app can download Google's official macOS Platform Tools into Application Support — no administrator password or PATH change is needed.
-5. Follow the steps: choose the failing controller, review the BEFORE snapshot, then follow the pairing instructions.
+5. Follow the steps: choose the failing controller and review the BEFORE snapshot. When the app reaches the countdown, start the pairing attempt in the **Meta Horizon phone app on your phone** — Menu → Devices → your headset → Headset settings → Controllers → Pair new controller — not in this Mac app.
+
+   Meta's [current Touch-controller pairing help](https://www.meta.com/en-gb/help/quest/967070027432609/) uses that phone-app sequence. Pairing is **not** started from the Mac app or the headset's internal settings screen.
 
 The app is **ad-hoc signed, not notarized**. Because it is built locally, it normally opens directly. If macOS attaches a Gatekeeper warning to a downloaded copy, use Finder's **Open** context-menu action for this app, or build it yourself from source.
 
@@ -44,7 +46,7 @@ The workflow is the upstream recovery sequence, not a new firmware or certificat
    adb shell device_config put oculus_shared_os_services oculus_mobile_bypass_permissive_pairing true
    ```
 
-5. Clear old logcat, start `logcat -v threadtime`, and show a countdown (60 seconds by default). Start the pairing attempt in Meta Horizon during this window.
+5. Clear old logcat, start `logcat -v threadtime`, and show a countdown (60 seconds by default). Start the pairing attempt in the Meta Horizon phone app during this window.
 6. Put the original value back — delete the key when it was `null`, otherwise put the saved value — and read it back to verify.
 7. Wait for the controller state to settle, take an **AFTER** snapshot, and produce the upstream-style PASS / REVIEW_REQUIRED checks and report.
 
