@@ -32,12 +32,12 @@ alongside its SHA-256 checksums.
 
 | Platform | Build | Download |
 | --- | --- | --- |
-| **macOS · Apple silicon** | Electron desktop | [Arm64 ZIP](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/latest/download/QuestPro-Controller-Recovery-Electron-macOS-arm64.zip) |
-| **macOS · Intel** | Electron desktop | [x64 ZIP](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/latest/download/QuestPro-Controller-Recovery-Electron-macOS-x64.zip) |
-| **Windows 10/11 · x64** | Electron desktop | [Portable ZIP](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/latest/download/QuestPro-Controller-Recovery-Electron-Windows-x64.zip) |
-| **Linux · x64** | Electron desktop | [AppImage](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/latest/download/QuestPro-Controller-Recovery-Electron-Linux-x64.AppImage) · [Portable ZIP](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/latest/download/QuestPro-Controller-Recovery-Electron-Linux-x64.zip) |
-| **Android 8+ · USB-C OTG** | Native USB-host companion | [APK](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/latest/download/QuestPro-Controller-Recovery-Android-USBHost.apk) |
-| **macOS 13+ · universal** | Native SwiftUI app | [Universal ZIP](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/latest/download/QuestPro-Controller-Recovery-macOS.zip) |
+| **macOS · Apple silicon** | Electron desktop | [Arm64 ZIP](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/download/v1.0.0/QuestPro-Controller-Recovery-Electron-macOS-arm64.zip) |
+| **macOS · Intel** | Electron desktop | [x64 ZIP](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/download/v1.0.0/QuestPro-Controller-Recovery-Electron-macOS-x64.zip) |
+| **Windows 10/11 · x64** | Electron desktop | [Portable ZIP](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/download/v1.0.0/QuestPro-Controller-Recovery-Electron-Windows-x64.zip) |
+| **Linux · x64** | Electron desktop | [AppImage](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/download/v1.0.0/QuestPro-Controller-Recovery-Electron-Linux-x64.AppImage) · [Portable ZIP](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/download/v1.0.0/QuestPro-Controller-Recovery-Electron-Linux-x64.zip) |
+| **Android 8+ · USB-C OTG** | Native USB-host companion | [APK](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/download/v1.0.0/QuestPro-Controller-Recovery-Android-USBHost.apk) |
+| **macOS 13+ · universal** | Native SwiftUI app | [Universal ZIP](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/download/v1.0.0/QuestPro-Controller-Recovery-macOS.zip) |
 
 The desktop archives are **portable**: unzip and launch the executable inside.
 On Linux, make the AppImage executable (`chmod +x file.AppImage`) and run it.
