@@ -10,10 +10,11 @@ It turns the upstream ADB workaround into a guided tool with strict checks and a
 ![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Android-2457CA?style=flat-square)
 ![Status](https://img.shields.io/badge/live%20tested-Quest%202%20Touch%20Pro-11865A?style=flat-square)
 ![Firmware flashing](https://img.shields.io/badge/firmware%20flashing-none-5B6478?style=flat-square)
+![License](https://img.shields.io/badge/license-MIT-2457CA?style=flat-square)
 
 **New in Electron v1.1.0:** the Horizon OS v2.10 compatibility Shell workaround is built in as an opt-in step, with automatic backup and SHA-256-verified restore.
 
-[Download](#download) · [v2.10 Shell fix](#latest-horizon-os-v210--the-fix-that-worked) · [How it works](#how-it-works) · [Safety](#safety--rollback) · [Build from source](#build-from-source)
+[Download](#download) · [v2.10 Shell fix](#latest-horizon-os-v210--the-fix-that-worked) · [How it works](#how-it-works) · [Safety](#safety--rollback) · [Build from source](#build-from-source) · [License](#license)
 
 <img src="docs/screenshots/electron-connect.png" width="760" alt="Quest Pro Controller Recovery desktop app connection screen">
 
@@ -253,6 +254,18 @@ release copies in `dist/`.
 | `docs/LATEST_HORIZON_WORKAROUND.md` | v2.10 allowlist analysis and controller-transport research |
 | `docs/UPSTREAM_README.md` | Original upstream README |
 | `dist/` | Locally published builds and checksums |
+
+---
+
+## License
+
+Original source code, scripts, and documentation in this repository are
+released under the [MIT License](LICENSE). Third-party material is excluded:
+`android/adblib/` keeps its BSD-style license, and the Meta compatibility Shell
+APKs are unmodified Meta packages that are not covered by MIT. See
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for the scope and attribution.
+This is an independent community project and is not affiliated with or endorsed
+by Meta.
 
 ---
 

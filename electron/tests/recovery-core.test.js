@@ -93,13 +93,13 @@ test("adb devices parser handles daemon lines and states", () => {
     "* daemon not running; starting now at tcp:5037",
     "* daemon started successfully",
     "List of devices attached",
-    "1WMHH8377Q1032          device product:hollywood model:Quest_Pro device:hollywood transport_id:1",
+    "QUESTDEMO1234          device product:hollywood model:Quest_Pro device:hollywood transport_id:1",
     "ABC123                  unauthorized transport_id:2",
     "OFFLINE1                 offline transport_id:3",
   ].join("\n");
   const d = core.parseDevices(out);
   assert.equal(d.length, 3);
-  assert.equal(d[0].serial, "1WMHH8377Q1032");
+  assert.equal(d[0].serial, "QUESTDEMO1234");
   assert.equal(d[0].state, "device");
   assert.equal(d[0].model, "Quest Pro");
   assert.equal(d[1].state, "unauthorized");
@@ -109,7 +109,7 @@ test("adb devices parser handles daemon lines and states", () => {
 test("OTA and post-OTA re-key evidence are handled", () => {
   assert.equal(core.isOtaInProgress("OTA: InProgress\nCurrent state: PerformOta"), true);
   assert.equal(core.isOtaInProgress("Current state: Running"), false);
-  const rekeyLog = "Nonce valid?: true; Peer cert valid?: true;\n55e9ba7e9394e5f6: KeyExchange succeeded for right controller.";
+  const rekeyLog = "Nonce valid?: true; Peer cert valid?: true;\n0123456789abcdef: KeyExchange succeeded for right controller.";
   assert.equal(core.keyExchangeSucceeded(rekeyLog), true);
   assert.equal(core.keyExchangeSucceeded("Peer cert valid?: false; KeyExchange failure Reason: LOCAL_SECURITY_REJECTION"), false);
 });

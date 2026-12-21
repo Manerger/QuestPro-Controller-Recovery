@@ -171,13 +171,13 @@ struct RecoveryCoreTests {
         * daemon not running; starting now at tcp:5037
         * daemon started successfully
         List of devices attached
-        1WMHH8377Q1032          device product:hollywood model:Quest_Pro device:hollywood transport_id:1
+        QUESTDEMO1234          device product:hollywood model:Quest_Pro device:hollywood transport_id:1
         ABC123                  unauthorized transport_id:2
         OFFLINE1                 offline transport_id:3
         """
         let parsedDevices = RecoveryLogic.parseDevices(deviceText)
         check(parsedDevices.count == 3, "three device rows parsed")
-        check(parsedDevices.first?.serial == "1WMHH8377Q1032" && parsedDevices.first?.isAuthorized == true, "authorized device parsed")
+        check(parsedDevices.first?.serial == "QUESTDEMO1234" && parsedDevices.first?.isAuthorized == true, "authorized device parsed")
         check(parsedDevices.first?.model == "Quest Pro", "model underscores are display-friendly")
         check(parsedDevices[1].state == "unauthorized" && !parsedDevices[1].isAuthorized, "unauthorized device parsed")
         check(parsedDevices[2].state == "offline", "offline device parsed")
