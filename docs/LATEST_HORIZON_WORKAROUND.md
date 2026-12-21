@@ -2,6 +2,12 @@
 
 Tested on a Quest 2 at build `52371960023100150` on 2026-12-21.
 
+> **Electron v1.1.0+ automates this:** tick the compatibility-Shell option on the Ready
+> screen. The app backs up the installed Shell, verifies and installs the bundled
+> v2.9 APK, retries the gate, then reinstalls and SHA-256-verifies the saved original
+> after the gate is restored. See [`../electron/README.md`](../electron/README.md#horizon-os-v210-compatibility-shell-built-in-from-v110).
+> The manual procedure below remains for the SwiftUI and Android apps.
+
 Horizon OS v2.10 blocks the pairing-recovery DeviceConfig key by removing
 `android.permission.WRITE_DEVICE_CONFIG` from `com.android.shell`. The shell
 still has `WRITE_ALLOWLISTED_DEVICE_CONFIG`, but
@@ -25,7 +31,7 @@ version code 34, target SDK 34, and the same Meta signing certificate
 (`55ba763637d4af13f7a0434a4111bc78fc5653e67e4a15769f48cb361536d557`).
 In v2.9, the shell is granted `android.permission.WRITE_DEVICE_CONFIG` on
 install, which makes the SettingsProvider allow the gate write. This is a
-permission-manifest change, not depend on the old DeviceConfig allowlist.
+permission-manifest change and does not depend on the old DeviceConfig allowlist.
 
 ## Tested workaround
 

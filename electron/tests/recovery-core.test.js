@@ -113,3 +113,38 @@ test("OTA and post-OTA re-key evidence are handled", () => {
   assert.equal(core.keyExchangeSucceeded(rekeyLog), true);
   assert.equal(core.keyExchangeSucceeded("Peer cert valid?: false; KeyExchange failure Reason: LOCAL_SECURITY_REJECTION"), false);
 });
+
+test("Shell APK paths come from pm path output", () => {
+  const out = "package:/data/app/~~abc==/com.android.shell-XYZ==/base.apk\r\n";
+  assert.equal(core.parseShellApkPath(out), "/data/app/~~abc==/com.android.shell-XYZ==/base.apk");
+  assert.equal(core.parseShellApkPath("package:/system/priv-app/Shell/Shell.apk\n"), "/system/priv-app/Shell/Shell.apk");
+  assert.equal(core.parseShellApkPath("Error: package not found"), null);
+});
+
+test("broad WRITE_DEVICE_CONFIG is distinguished from the allowlisted permission", () => {
+  const v210 = [
+    "  install permissions:",
+    "    android.permission.WRITE_ALLOWLISTED_DEVICE_CONFIG: granted=true",
+  ].join("\n");
+  assert.equal(core.shellHasWriteDeviceConfig(v210), false);
+  const withAllowlist = v210 + "\n    android.permission.WRITE_DEVICE_CONFIG: granted=false";
+  assert.equal(core.shellHasWriteDeviceConfig(withAllowlist), false);
+  const compat = withAllowlist + "\n    android.permission.WRITE_DEVICE_CONFIG: granted=true";
+  assert.equal(core.shellHasWriteDeviceConfig(compat), true);
+  assert.equal(core.shellHasWriteDeviceConfig("android.permission.WRITE_DEVICE_CONFIG: granted=false\nandroid.permission.WRITE_DEVICE_CONFIG: granted=true"), true);
+});
+
+test("Shell install success is an exact Success line", () => {
+  assert.equal(core.shellInstallSucceeded("Performing Streamed Install\nSuccess"), true);
+  assert.equal(core.shellInstallSucceeded("Performing Streamed Install\r\nSuccess\r\n"), true);
+  assert.equal(core.shellInstallSucceeded("Failure [INSTALL_FAILED_VERSION_DOWNGRADE]"), false);
+  assert.equal(core.shellInstallSucceeded("Success: not really an install"), false);
+});
+
+test("sha256 and bundled compatibility APK identity are represented", () => {
+  const hash = "a9a90f8d5b8bc2dc23a774ae6ab81efd15dd6d2f0e61323f03d230b494c8055f";
+  assert.equal(core.parseSha256(hash + "  /data/app/base.apk\n"), hash);
+  assert.equal(core.parseSha256("not a hash"), null);
+  assert.equal(core.COMPAT_SHELL_SHA256, hash);
+  assert.match(core.COMPAT_SHELL_NAME, /^Shell-v2\.9-.*\.apk$/);
+});

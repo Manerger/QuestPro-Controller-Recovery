@@ -1,6 +1,6 @@
 {
   "name": "questpro-controller-recovery-desktop",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Cross-platform Electron desktop port of Quest Pro Controller Recovery",
   "main": "main.js",
@@ -32,6 +32,17 @@
       "renderer/**/*",
       "src/**/*",
       "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../compat/horizon-v210",
+        "to": "compat/horizon-v210",
+        "filter": [
+          "*.apk",
+          "SHA256SUMS.txt",
+          "README.md"
+        ]
+      }
     ],
     "directories": {
       "output": "dist"

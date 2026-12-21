@@ -39,6 +39,9 @@ GitHub Actions workflow). The renderer has no native dependencies;
 - Uses Electron's own report directory under the OS Documents folder.
 - On a **post-OTA re-key**, `KeyExchange succeeded` / `Peer cert valid?: true`
   counts as pairing evidence. The app still requires the healthy AFTER state.
+- From v1.1.0 the Electron app has the opt-in, automatic v2.10 compatibility
+  Shell fallback and hash-verified rollback; the SwiftUI and Android apps use
+  the manual compatibility scripts.
 - The macOS/Windows/Linux downloads are official Google Platform Tools; no
   system PATH changes.
 - Actual device testing here was on macOS; Windows and Linux build paths and
@@ -51,11 +54,30 @@ Renderer has `nodeIntegration: false` and `contextIsolation: true`; the
 preload exposes a small fixed IPC API. Only local files are loaded. External
 issue links open in the system browser.
 
-## Horizon OS v2.10 compatibility Shell
+## Horizon OS v2.10 compatibility Shell (built in from v1.1.0)
 
-The app detects a DeviceConfig allowlist `SecurityException` and explains it,
-but the tested compatibility Shell swap is a **manual step**. The APKs,
-checksums, and apply/restore scripts are in
-[`../compat/horizon-v210`](../compat/horizon-v210/README.md). Apply that step
-before the capture on an affected v2.10 build, then restore the original Shell
-when recovery finishes. See [`../docs/LATEST_HORIZON_WORKAROUND.md`](../docs/LATEST_HORIZON_WORKAROUND.md).
+The app detects a DeviceConfig allowlist `SecurityException`. On the **Ready**
+screen, tick **Use the Horizon OS v2.10 compatibility Shell if the gate is
+rejected** to let the app handle the tested workaround automatically:
+
+1. Verify the bundled signed v2.9 Shell APK's SHA-256 (`a9a90f8d…c8055f`).
+2. Read the installed Shell APK path, save it through `adb exec-out cat`, hash
+   the copy, and write `pending-shell.json` in Electron user data.
+3. Install the bundled v2.9 Shell, verify that
+   `android.permission.WRITE_DEVICE_CONFIG: granted=true`, then retry the gate.
+4. After the gate is restored and verified, reinstall the saved original Shell,
+   hash it on-device, require the hash to match the backup, and only then take
+   the AFTER snapshot. A PASS requires this Shell restore success when the
+   fallback was used.
+5. If the app is interrupted, the Connection screen shows a **Compatibility
+   Shell rollback is pending** card. It disables Continue and restores the
+   DeviceConfig gate first (the compatibility Shell is still needed), then the
+   original Shell.
+
+The checkbox is opt-in and the swap only happens if the gate is actually
+rejected. Without the checkbox, the normal gate flow is unchanged. The tested
+APKs, checksums, and manual scripts are still available in
+[`../compat/horizon-v210`](../compat/horizon-v210/README.md), and the SwiftUI
+and Android implementations still require that manual step. See
+[`../docs/LATEST_HORIZON_WORKAROUND.md`](../docs/LATEST_HORIZON_WORKAROUND.md)
+for the analysis and live test.

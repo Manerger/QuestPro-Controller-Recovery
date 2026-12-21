@@ -12,9 +12,15 @@ const AdmZip = require("adm-zip");
 const APP_NAME = "Quest Pro Controller Recovery";
 const platform = process.platform;
 const exeName = platform === "win32" ? "adb.exe" : "adb";
+const COMPAT_SHELL_FILE = "Shell-v2.9-52322490022300150.apk";
+const ORIGINAL_SHELL_FILE = "Shell-original-52371960023100150.apk";
 const runningLogcats = new Map();
 let mainWindow = null;
 let busy = false;
+
+// Optional test isolation. Production launches never set these.
+if (process.env.QPR_USER_DATA_DIR) app.setPath("userData", path.resolve(process.env.QPR_USER_DATA_DIR));
+if (process.env.QPR_DOCUMENTS_DIR) app.setPath("documents", path.resolve(process.env.QPR_DOCUMENTS_DIR));
 
 function pathCandidates() {
   const home = os.homedir();
@@ -95,6 +101,61 @@ function runProcess(executable, args, options = {}) {
     child.on("error", (error) => finish(127, error && error.message ? error.message : error));
     child.on("close", (code) => finish(code == null ? 1 : code));
   });
+}
+
+function runProcessToFile(executable, args, outputPath) {
+  return new Promise((resolve) => {
+    let fd = null;
+    try {
+      fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+      fd = fs.openSync(outputPath, "w");
+    } catch (error) {
+      resolve({ exitCode: 1, stderr: String(error), bytes: 0, outputPath });
+      return;
+    }
+    let child;
+    try {
+      child = spawn(executable, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    } catch (error) {
+      try { fs.closeSync(fd); } catch {}
+      resolve({ exitCode: 127, stderr: String(error), bytes: 0, outputPath });
+      return;
+    }
+    const err = [];
+    let bytes = 0;
+    let settled = false;
+    let writeError = null;
+    const finish = (exitCode) => {
+      if (settled) return;
+      settled = true;
+      try { fs.closeSync(fd); } catch {}
+      if (writeError) err.push(Buffer.from("Capture write failed: " + writeError));
+      resolve({
+        exitCode: writeError ? 1 : exitCode,
+        stderr: Buffer.concat(err).toString("utf8"),
+        bytes,
+        outputPath,
+      });
+    };
+    child.stdout.on("data", (chunk) => {
+      try { fs.writeSync(fd, chunk); bytes += chunk.length; }
+      catch (error) { writeError = error && error.message ? error.message : String(error); }
+    });
+    child.stderr.on("data", (chunk) => err.push(chunk));
+    child.on("error", (error) => { err.push(Buffer.from(String(error))); finish(127); });
+    child.on("close", (code) => finish(code == null ? 1 : code));
+  });
+}
+
+function compatibilityDirectory() {
+  const candidates = [
+    path.join(process.resourcesPath || "", "compat", "horizon-v210"),
+    path.join(__dirname, "..", "compat", "horizon-v210"),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(path.join(candidate, COMPAT_SHELL_FILE))) return candidate;
+  }
+  return null;
 }
 
 async function probeAdb(adbPath) {
@@ -276,6 +337,11 @@ async function createWindow() {
     mainWindow.webContents.once("did-finish-load", () => {
       setTimeout(async () => {
         try {
+          if (process.env.QPR_UI_ACTION_SCRIPT) {
+            const source = await fsp.readFile(process.env.QPR_UI_ACTION_SCRIPT, "utf8");
+            const result = await mainWindow.webContents.executeJavaScript(source, true);
+            if (result !== undefined) console.log("QPR_UI_ACTION_RESULT=" + (typeof result === "string" ? result : JSON.stringify(result)));
+          }
           const image = await mainWindow.webContents.capturePage();
           await fsp.writeFile(process.env.QPR_UI_SNAPSHOT, image.toPNG());
         } catch (error) { console.error(error); }
@@ -309,14 +375,27 @@ ipcMain.handle("adb:startLogcat", async (_event, adbPath, serial, outputPath, er
   startLogcat(adbPath, serial, outputPath, errorPath)
 );
 ipcMain.handle("adb:stopLogcat", async (_event, id) => stopLogcat(id));
+ipcMain.handle("adb:captureToFile", async (_event, adbPath, serial, args, outputPath) =>
+  runProcessToFile(adbPath, serial ? ["-s", serial, ...args] : args, outputPath)
+);
 ipcMain.handle("report:makePaths", async () => makeReportPaths());
-ipcMain.handle("paths:info", async () => ({
-  userData: app.getPath("userData"),
-  documents: app.getPath("documents"),
-  home: os.homedir(),
-  platform,
-  pending: path.join(app.getPath("userData"), "pending-gate.json"),
-}));
+ipcMain.handle("paths:info", async () => {
+  const compat = compatibilityDirectory();
+  return {
+    userData: app.getPath("userData"),
+    documents: app.getPath("documents"),
+    home: os.homedir(),
+    platform,
+    appVersion: app.getVersion(),
+    pending: path.join(app.getPath("userData"), "pending-gate.json"),
+    pendingShell: path.join(app.getPath("userData"), "pending-shell.json"),
+    shellBackupDir: path.join(app.getPath("userData"), "Shell Backups"),
+    compatDir: compat,
+    compatShell: compat ? path.join(compat, COMPAT_SHELL_FILE) : null,
+    compatOriginalShell: compat ? path.join(compat, ORIGINAL_SHELL_FILE) : null,
+    compatAvailable: !!compat,
+  };
+});
 ipcMain.handle("file:read", async (_event, filePath) => {
   try { return { ok: true, text: await fsp.readFile(filePath, "utf8") }; }
   catch (error) { return { ok: false, error: error.message }; }
@@ -335,6 +414,14 @@ ipcMain.handle("file:exists", async (_event, filePath) => {
 ipcMain.handle("file:remove", async (_event, filePath) => {
   try { await fsp.rm(filePath, { force: true }); return { ok: true }; }
   catch (error) { return { ok: false, error: error.message }; }
+});
+ipcMain.handle("file:sha256", async (_event, filePath) => {
+  try {
+    const hash = crypto.createHash("sha256").update(await fsp.readFile(filePath)).digest("hex");
+    return { ok: true, sha256: hash };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
 });
 ipcMain.handle("shell:showItem", async (_event, filePath) => {
   shell.showItemInFolder(filePath);

@@ -11,6 +11,8 @@ It turns the upstream ADB workaround into a guided tool with strict checks and a
 ![Status](https://img.shields.io/badge/live%20tested-Quest%202%20Touch%20Pro-11865A?style=flat-square)
 ![Firmware flashing](https://img.shields.io/badge/firmware%20flashing-none-5B6478?style=flat-square)
 
+**New in Electron v1.1.0:** the Horizon OS v2.10 compatibility Shell workaround is built in as an opt-in step, with automatic backup and SHA-256-verified restore.
+
 [Download](#download) · [v2.10 Shell fix](#latest-horizon-os-v210--the-fix-that-worked) · [How it works](#how-it-works) · [Safety](#safety--rollback) · [Build from source](#build-from-source)
 
 <img src="docs/screenshots/electron-connect.png" width="760" alt="Quest Pro Controller Recovery desktop app connection screen">
@@ -32,12 +34,12 @@ alongside its SHA-256 checksums.
 
 | Platform | Build | Download |
 | --- | --- | --- |
-| **macOS · Apple silicon** | Electron desktop | [Arm64 ZIP](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/download/v1.0.0/QuestPro-Controller-Recovery-Electron-macOS-arm64.zip) |
-| **macOS · Intel** | Electron desktop | [x64 ZIP](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/download/v1.0.0/QuestPro-Controller-Recovery-Electron-macOS-x64.zip) |
-| **Windows 10/11 · x64** | Electron desktop | [Portable ZIP](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/download/v1.0.0/QuestPro-Controller-Recovery-Electron-Windows-x64.zip) |
-| **Linux · x64** | Electron desktop | [AppImage](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/download/v1.0.0/QuestPro-Controller-Recovery-Electron-Linux-x64.AppImage) · [Portable ZIP](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/download/v1.0.0/QuestPro-Controller-Recovery-Electron-Linux-x64.zip) |
-| **Android 8+ · USB-C OTG** | Native USB-host companion | [APK](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/download/v1.0.0/QuestPro-Controller-Recovery-Android-USBHost.apk) |
-| **macOS 13+ · universal** | Native SwiftUI app | [Universal ZIP](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/download/v1.0.0/QuestPro-Controller-Recovery-macOS.zip) |
+| **macOS · Apple silicon** | Electron desktop | [Arm64 ZIP](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/download/v1.1.0/QuestPro-Controller-Recovery-Electron-macOS-arm64.zip) |
+| **macOS · Intel** | Electron desktop | [x64 ZIP](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/download/v1.1.0/QuestPro-Controller-Recovery-Electron-macOS-x64.zip) |
+| **Windows 10/11 · x64** | Electron desktop | [Portable ZIP](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/download/v1.1.0/QuestPro-Controller-Recovery-Electron-Windows-x64.zip) |
+| **Linux · x64** | Electron desktop | [AppImage](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/download/v1.1.0/QuestPro-Controller-Recovery-Electron-Linux-x64.AppImage) · [Portable ZIP](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/download/v1.1.0/QuestPro-Controller-Recovery-Electron-Linux-x64.zip) |
+| **Android 8+ · USB-C OTG** | Native USB-host companion | [APK](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/download/v1.1.0/QuestPro-Controller-Recovery-Android-USBHost.apk) |
+| **macOS 13+ · universal** | Native SwiftUI app | [Universal ZIP](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/download/v1.1.0/QuestPro-Controller-Recovery-macOS.zip) |
 
 The desktop archives are **portable**: unzip and launch the executable inside.
 On Linux, make the AppImage executable (`chmod +x file.AppImage`) and run it.
@@ -57,34 +59,22 @@ to write the pairing gate: `com.android.shell` had lost the broad
 [#3](https://github.com/moneymag14/QuestPro-Controller-Recovery/issues/3) tracks
 that restriction.
 
-**This repository includes the exact compatibility Shell swap that succeeded
-on a real Quest 2 running build `52371960023100150`.**
+The Electron desktop app **v1.1.0+** now implements this compatibility step itself:
 
-- [`compat/horizon-v210/README.md`](compat/horizon-v210/README.md) — instructions
-- `apply.sh` / `restore.sh` — apply and revert with ADB
-- `Shell-v2.9-52322490022300150.apk` — signed v2.9 Shell that still requests the permission
-- `Shell-original-52371960023100150.apk` — the original Shell saved from the test headset
-- `SHA256SUMS.txt` — checksums for both APKs
+1. On the **Ready** screen, tick **“Use the Horizon OS v2.10 compatibility Shell if the gate is rejected.”**
+2. If Horizon returns the allowlist `SecurityException`, the app checks the bundled v2.9 Shell APK SHA-256, saves your installed Shell APK through ADB, and writes a Shell rollback record before changing anything.
+3. It installs the signed v2.9 Shell, verifies `WRITE_DEVICE_CONFIG: granted=true`, and retries the gate. You continue with the normal pairing capture.
+4. After the original gate is restored and read back, the app reinstalls the saved original Shell and verifies its SHA-256 before taking the AFTER snapshot. A PASS now also requires a successful Shell restore.
+5. If the app is interrupted, the Connection screen shows pending gate and Shell rollbacks. It deliberately restores the DeviceConfig gate first — the compatibility Shell is needed for that — then restores the original Shell.
 
-```bash
-# From compat/horizon-v210/ with the Quest connected over ADB
-./apply.sh      # temporarily install the signed v2.9 compatibility Shell
-# Run the recovery app now
-./restore.sh    # reinstall the original Shell and print the current gate value
-```
+<img src="docs/screenshots/electron-v210-ready.png" width="720" alt="Electron Ready screen with the opt-in Horizon v2.10 compatibility Shell checkbox">
+
+The tested APKs, checksums, and manual `apply.sh` / `restore.sh` scripts remain in [`compat/horizon-v210`](compat/horizon-v210/README.md). The native SwiftUI and Android builds still use that manual step. Nothing is installed unless you tick the Electron checkbox and the gate actually returns `SecurityException`.
 
 **Tested live:** on the Quest 2 running v2.10, the right Touch Pro reached
 `Status: Active`, `TrackingStatus: POSITION`, `Tracking Level: 6dof`, and
 `Current state: Running` with no `SECURITY_REJECTION`. The gate was restored to
 `false` and the original Shell was reinstalled afterward.
-
-> [!IMPORTANT]
-> The Shell swap is **manual in v1.0.0**. The Electron, SwiftUI, and Android
-> apps include the normal gate flow and its rollback protection, but they do not
-> automatically install a system package. Apply the compatibility Shell first
-> on an affected v2.10 build, then use the app. Restore the original Shell as
-> soon as recovery finishes — it is a privileged-package change, not a full OS
-> downgrade.
 
 If the controller starts an official OTA after pairing, **let it finish** and run
 a second pass. The first pass's gate was restored before the post-OTA key
@@ -169,7 +159,7 @@ the app's external files directory. The report lists every check and saved gate 
 
 | Build | Runs on | Validation |
 | --- | --- | --- |
-| **Electron desktop** | macOS, Windows, Linux | 9 core tests pass. Packaged and smoke-launched on macOS; Intel macOS, Windows, and Linux bundles were built but not launched on separate hardware. |
+| **Electron desktop** | macOS, Windows, Linux | 13 core tests pass. A full fake-ADB flow also passed, including the allowlist rejection → Shell backup → compat install → gate retry → capture → gate restore → Shell hash restore path, plus pending-Shell recovery. Packaged and smoke-launched on macOS; Intel macOS, Windows, and Linux bundles were built but not launched on separate hardware. |
 | **Native SwiftUI** | macOS 13+, universal arm64 + x86_64 | 69 recovery-core + 23 ViewModel-flow checks. Live Apple-silicon test. Intel slice not run on separate Intel hardware. |
 | **Android USB-host** | Android 8+, USB-C OTG host | 7 unit tests pass; debug-signed APK compiled with SDK 36. No Android phone was attached here, so the physical USB-host path is **not hardware-tested**. |
 | **iPhone** | — | Not possible: iOS grants no USB host/ADB access to apps. |
@@ -195,15 +185,19 @@ macOS 13+ as a universal binary. Screens:
 
 This repository's normal flow does **not** flash firmware, copy controller
 certificates, serials, or identities, patch Meta apps, or change the bootloader.
-The optional v2.10 compatibility Shell swap is the only privileged-package change
-and must be reverted with `restore.sh` (or the instructions in
-[`compat/horizon-v210`](compat/horizon-v210/README.md)).
+The optional v2.10 compatibility Shell swap is the only privileged-package change.
+In Electron v1.1.0+ it is opt-in; the app saves the installed Shell first and
+automatically reinstalls and SHA-256-verifies that saved original before the AFTER
+snapshot. For the native SwiftUI/Android apps, revert it with `restore.sh` from
+[`compat/horizon-v210`](compat/horizon-v210/README.md).
 
 The only DeviceConfig control is the temporary gate, restored and verified after
-each run. The pending record is cleared only after the read-back matches the
-original value. The desktop apps block quitting during capture and restoration.
-After an interruption, relaunch the app and use **Restore original value** before
-another attempt.
+each run. A pending gate record is cleared only after the read-back matches the
+original value. The Electron app keeps a separate Shell rollback record until its
+hash verification succeeds. The desktop apps block quitting during capture and
+restoration. After an interruption, relaunch the app and use **Restore original
+value** before another attempt; if both rollbacks are pending, Electron makes you
+restore the gate first, because the compatibility Shell is still needed for it.
 
 Manual check (or if the app cannot be used):
 

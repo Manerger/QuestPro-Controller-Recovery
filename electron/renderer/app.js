@@ -17,6 +17,9 @@ const state = {
   installing: false,
   pendingGate: null,
   pendingMessage: "",
+  pendingShell: null,
+  pendingShellMessage: "",
+  useCompatShell: false,
   phase: "connect",
   side: null,
   paths: null,
@@ -46,6 +49,118 @@ function combined(result) {
   return (result && typeof result.combined === "string")
     ? result.combined
     : ((result && result.stdout) || "") + ((result && result.stdout && result.stderr && !result.stdout.endsWith("\n")) ? "\n" : "") + ((result && result.stderr) || "");
+}
+
+function joinFsPath(directory, name) {
+  return String(directory).replace(/[\\/]+$/, "") + "/" + name;
+}
+
+async function writeFileChecked(filePath, text, append = false) {
+  const result = await api.writeFile(filePath, text, append);
+  if (!result || !result.ok) throw new Error((result && result.error) || "Could not write " + filePath);
+}
+
+async function hashFileChecked(filePath) {
+  const result = await api.sha256File(filePath);
+  if (!result || !result.ok || !result.sha256) throw new Error((result && result.error) || "Could not hash " + filePath);
+  return result.sha256;
+}
+
+/**
+ * Save the currently installed Shell APK, write a rollback record, install the bundled
+ * signed v2.9 Shell and verify that WRITE_DEVICE_CONFIG is now granted.
+ * Returns { ok, record, error }; the record is returned even on partial failure so the
+ * caller can restore the original Shell in its cleanup phase.
+ */
+async function installCompatibilityShell(adbPath, serial, log = async () => {}) {
+  const info = state.pathsInfo;
+  let record = null;
+  try {
+    if (!info || !info.compatAvailable || !info.compatShell) {
+      throw new Error("This build does not contain the Horizon v2.10 compatibility Shell files.");
+    }
+    const compatHash = await hashFileChecked(info.compatShell);
+    if (compatHash !== core.COMPAT_SHELL_SHA256) {
+      throw new Error("The bundled compatibility Shell failed its SHA-256 check. Refusing to install it.");
+    }
+    await log(`COMPAT_SHELL_HASH=${compatHash}`);
+
+    const pathResult = await api.runAdb(adbPath, serial, ["shell", "pm", "path", "com.android.shell"]);
+    const installedPath = core.parseShellApkPath(combined(pathResult));
+    await log(`SHELL_ORIGINAL_APK_PATH=${installedPath || ""}`);
+    if (!installedPath) throw new Error("Could not locate the installed Shell APK with pm path com.android.shell.");
+
+    const backupPath = joinFsPath(
+      info.shellBackupDir,
+      `shell-original-${String(serial).replace(/[^A-Za-z0-9._-]/g, "_")}-${Date.now()}.apk`,
+    );
+    const capture = await api.captureAdbToFile(adbPath, serial, ["exec-out", "cat", installedPath], backupPath);
+    await log(`SHELL_BACKUP_EXIT=${capture.exitCode}`, `SHELL_BACKUP_BYTES=${capture.bytes}`);
+    if (capture.exitCode !== 0 || !(capture.bytes > 0)) {
+      throw new Error("Could not save the current Shell APK before changing it. " + String(capture.stderr || "").trim().slice(0, 300));
+    }
+    const originalHash = await hashFileChecked(backupPath);
+    await log(`SHELL_BACKUP_PATH=${backupPath}`);
+    await log(`SHELL_BACKUP_HASH=${originalHash}`);
+
+    record = {
+      serial,
+      backupPath,
+      backupHash: originalHash,
+      originalApkPath: installedPath,
+      compatPath: info.compatShell,
+      compatHash,
+      savedAt: new Date().toISOString(),
+    };
+    await writeFileChecked(info.pendingShell, JSON.stringify(record, null, 2), false);
+    state.pendingShell = record;
+    await log("SHELL_ROLLBACK_RECORD=1");
+
+    const install = await api.runAdb(adbPath, serial, ["install", "-r", "-d", info.compatShell]);
+    const installOutput = combined(install).trim();
+    await log(`SHELL_COMPAT_INSTALL_EXIT=${install.exitCode}`, `SHELL_COMPAT_INSTALL_OUTPUT=${installOutput.replace(/\n/g, " | ").slice(0, 300)}`);
+    if (install.exitCode !== 0 || !core.shellInstallSucceeded(installOutput)) {
+      throw new Error("ADB could not install the bundled compatibility Shell. " + installOutput.slice(0, 300));
+    }
+
+    const permission = await api.runAdb(adbPath, serial, ["shell", "dumpsys", "package", "com.android.shell"]);
+    const granted = core.shellHasWriteDeviceConfig(combined(permission));
+    await log(`SHELL_WRITE_DEVICE_CONFIG_GRANTED=${granted}`);
+    if (!granted) throw new Error("The compatibility Shell installed, but Horizon still did not grant WRITE_DEVICE_CONFIG.");
+
+    record.installed = true;
+    await writeFileChecked(info.pendingShell, JSON.stringify(record, null, 2), false);
+    return { ok: true, record };
+  } catch (error) {
+    return { ok: false, record, error: String(error && error.message ? error.message : error) };
+  }
+}
+
+/** Reinstall the saved original Shell APK, then prove the installed file has the same SHA-256. */
+async function restoreShellFromRecord(adbPath, serial, record, log = async () => {}) {
+  try {
+    if (!record || !record.backupPath || !record.backupHash) throw new Error("No original Shell APK backup was recorded.");
+    if (!(await api.fileExists(record.backupPath))) throw new Error("The saved original Shell APK is missing: " + record.backupPath);
+
+    const install = await api.runAdb(adbPath, serial, ["install", "-r", "-d", record.backupPath]);
+    const installOutput = combined(install).trim();
+    await log(`SHELL_RESTORE_INSTALL_EXIT=${install.exitCode}`, `SHELL_RESTORE_INSTALL_OUTPUT=${installOutput.replace(/\n/g, " | ").slice(0, 300)}`);
+    if (install.exitCode !== 0 || !core.shellInstallSucceeded(installOutput)) {
+      throw new Error("ADB could not reinstall the original Shell. " + installOutput.slice(0, 300));
+    }
+
+    const pathResult = await api.runAdb(adbPath, serial, ["shell", "pm", "path", "com.android.shell"]);
+    const currentPath = core.parseShellApkPath(combined(pathResult));
+    if (!currentPath) throw new Error("Could not locate the Shell APK after restoration.");
+    const hashResult = await api.runAdb(adbPath, serial, ["shell", "sha256sum", currentPath]);
+    const currentHash = core.parseSha256(combined(hashResult));
+    await log(`SHELL_RESTORED_HASH=${currentHash || ""}`, `SHELL_EXPECTED_HASH=${record.backupHash}`);
+    if (!currentHash) throw new Error("Could not hash the restored Shell APK.");
+    if (currentHash !== record.backupHash) throw new Error("The restored Shell hash does not match the saved original Shell.");
+    return { ok: true, hash: currentHash };
+  } catch (error) {
+    return { ok: false, error: String(error && error.message ? error.message : error) };
+  }
 }
 
 function authorized() {
@@ -119,6 +234,22 @@ function pendingCard() {
   </section>`;
 }
 
+function pendingShellCard() {
+  if (!state.pendingShell) return "";
+  const p = state.pendingShell;
+  const can = selectedDevice() && state.selectedSerial === p.serial;
+  const waitingForGate = !!state.pendingGate;
+  return `<section class="pending-card">
+    ${callout("warning", "Compatibility Shell rollback is pending", `A previous run for ${p.serial} saved your original Shell APK before using the Horizon v2.10 compatibility Shell. It has not yet been proven that the original Shell is back.`)}
+    <p class="mono small muted">Backup: ${esc(p.backupPath || "")}</p>
+    ${waitingForGate
+      ? `<p class="muted">Restore the original DeviceConfig value first — the compatibility Shell is still needed for that step. Then restore this Shell.</p>`
+      : (!can ? `<p class="muted">Reconnect and select headset ${esc(p.serial)} to restore it.</p>` : "")}
+    <button class="btn primary" data-action="restorePendingShell" ${(!can || waitingForGate || state.busy) ? "disabled" : ""}>Restore original Shell</button>
+    ${state.pendingShellMessage ? `<p class="pending-message">${esc(state.pendingShellMessage)}</p>` : ""}
+  </section>`;
+}
+
 function renderConnect() {
   const r = connectionReadiness();
   const auth = authorized();
@@ -149,27 +280,29 @@ function renderConnect() {
   }
 
   return `<h2>Connect your Quest</h2>
-    <p class="lede">The recovery runs through Android Debug Bridge (ADB) on this computer. Your headset does the pairing; the app only reads its state and temporarily changes one pairing setting.</p>
+    <p class="lede">The recovery runs through Android Debug Bridge (ADB) on this computer. Your headset does the pairing; the app reads its state and temporarily changes one pairing setting. If you opt in on the v2.10 build, it can also swap a system Shell package and restore the saved original automatically.</p>
     ${pendingCard()}
+    ${pendingShellCard()}
     ${card("1 · Android Platform Tools", adbBlock)}
     ${card("2 · USB debugging connection", connBlock + `<div class="button-row"><button class="btn" data-action="refresh" ${state.refreshing || state.busy ? "disabled" : ""}>⟳ Check again</button>${state.refreshing ? '<span class="spinner"></span>' : ""}</div>`)}
     ${card("What this recovery does", `<p>▸ Saves an untouched BEFORE snapshot of the headset's controller state.</p>
       <p>▸ Temporarily enables the pairing-recovery DeviceConfig gate only after recording its exact original value.</p>
       <p>▸ Captures logcat while you start the controller pairing attempt in the Meta Horizon phone app.</p>
       <p>▸ Restores and verifies the original value, then saves an AFTER snapshot and a plain-text report.</p>
+      <p>▸ On Horizon v2.10 you can opt in to a temporary Shell compatibility step. The app backs up your current Shell APK, installs the included signed v2.9 Shell, then restores and SHA-256-verifies the saved original after the gate is restored.</p>
       <p class="strong muted">It does not flash firmware, copy certificates or controller IDs, patch Meta apps, or modify the Quest OS image.</p>`)}
-    ${callout("warning", "Newer Horizon OS builds may reject this key", "Horizon may enforce a DeviceConfig allowlist and return a SecurityException. The app reports that and still restores the original value. This is upstream issue #3.")}
+    ${callout("warning", "Newer Horizon OS builds may reject this key", "Horizon may enforce a DeviceConfig allowlist and return a SecurityException. This is upstream issue #3. On the next screen you can opt in to the bundled Horizon v2.10 compatibility Shell; it is installed temporarily and the original is restored and hash-verified before the final snapshot.")}
     <div class="button-row end"><a class="link" href="https://github.com/moneymag14/QuestPro-Controller-Recovery/issues/3" target="_blank" rel="noreferrer">Read upstream issue #3</a><span class="grow"></span>
-      <button class="btn primary big" data-action="toConsent" ${r !== "ready" || state.pendingGate || state.busy ? "disabled" : ""}>Continue</button></div>`;
+      <button class="btn primary big" data-action="toConsent" ${r !== "ready" || state.pendingGate || state.pendingShell || state.busy ? "disabled" : ""}>Continue</button></div>`;
 }
 
 function renderConsent() {
   return `<h2>Before you begin</h2>
-    <p class="lede">This is a community workaround for a specific controller pairing failure. It changes one headset setting temporarily — it does not reinstall or flash your controller.</p>
+    <p class="lede">This is a community workaround for a specific controller pairing failure. It changes one headset setting temporarily, and on Horizon v2.10 can optionally perform a tightly scoped Shell compatibility swap with automatic restore. It does not flash your controller.</p>
     ${card("The exact sequence", `
       ${step(1, "Take a BEFORE snapshot", "Read the headset's controller state for the side you select. Nothing is changed in this step.")}
       ${step(2, "Check the known failure signature", "The rule looks for SECURITY_REJECTION, a blocked controller, and TrackingStatus: NONE. If it is absent, the upstream tool lets you type RECOVER to continue.")}
-      ${step(3, "Record the original gate, then enable it temporarily", "The gate is oculus_shared_os_services / oculus_mobile_bypass_permissive_pairing. Its exact value is saved first, and a rollback record is written.")}
+      ${step(3, "Record the original gate, then enable it temporarily", "The gate is oculus_shared_os_services / oculus_mobile_bypass_permissive_pairing. Its exact value is saved first, and a rollback record is written. If Horizon rejects the gate on v2.10, you can opt in to the bundled compatibility Shell on the next screen.")}
       ${step(4, "Capture your pairing attempt", "After the gate is enabled and logcat is running, you start the pairing attempt in the Meta Horizon phone app. The capture window is 60 seconds by default.")}
       ${step(5, "Restore, verify, and report", "The original value is put back automatically, read back for verification, and an AFTER snapshot plus report are saved.")}
     `)}
@@ -177,8 +310,8 @@ function renderConsent() {
       <p>▸ Do not quit this app, disconnect the headset, or let the computer sleep during the capture.</p>
       <p>▸ If Meta Horizon offers an official controller update, let it finish. Do not interrupt it.</p>
       <p>▸ Do not deliberately unpair or reset a working controller to test this.</p>
-      <p>▸ Recent Horizon OS builds may block the DeviceConfig key with a SecurityException. The app reports that and restores the original value.</p>`)}
-    ${callout("info", "Nothing is flashed", "There is no firmware image, certificate, serial, APK, bootloader, or OS image installation in this workflow. The only headset mutation is the temporary DeviceConfig value, which is restored and checked.")}
+      <p>▸ Recent Horizon OS builds may block the DeviceConfig key with a SecurityException. The app reports that and restores the original value. The opt-in compatibility Shell on the Ready screen can resolve this.</p>`)}
+    ${callout("info", "No controller firmware is flashed", "There is no firmware image, certificate, serial, bootloader, or OS downgrade. The normal flow changes only the temporary DeviceConfig value. If you opt in to the v2.10 compatibility Shell, the app also saves your current Shell APK, installs the bundled signed v2.9 Shell, and restores and SHA-256-verifies your saved original before reporting.")}
     <div class="button-row"><button class="btn big" data-action="backConnect">Back</button><span class="grow"></span><button class="btn primary big" data-action="toChoose">I understand — choose controller</button></div>`;
 }
 
@@ -233,6 +366,7 @@ function renderDiagnosis() {
 
 function renderReady() {
   const s = state.side || "Right";
+  const compatReady = !!(state.pathsInfo && state.pathsInfo.compatAvailable);
   return `<h2>Ready to capture the pairing attempt</h2>
     <p class="lede">The next button temporarily enables the pairing-recovery gate and starts logcat. You will start pairing only after the capture is running.</p>
     ${card("Set up in this order", `
@@ -243,6 +377,12 @@ function renderReady() {
     `)}
     ${card("Capture settings", `<div class="setting-row"><div><strong>Pairing capture window</strong><p class="muted small">The upstream default is 60 seconds. The gate is restored as soon as this window ends.</p></div>
       <input id="windowSecondsInput" class="text-input short" type="number" min="30" max="120" step="15" value="${state.windowSeconds}" /></div>`)}
+    <section class="compat-box ${state.useCompatShell ? "on" : ""} ${compatReady ? "" : "unavailable"}">
+      <label class="compat-label"><input type="checkbox" id="compatShellToggle" ${state.useCompatShell ? "checked" : ""} ${compatReady ? "" : "disabled"} />
+        <span><strong>Use the Horizon OS v2.10 compatibility Shell if the gate is rejected</strong></span></label>
+      <p class="muted small">Opt in if your headset returns a DeviceConfig <code>SecurityException</code>. Only then will the app check the bundled signed v2.9 Shell APK, save your current Shell, temporarily install it, and verify <code>WRITE_DEVICE_CONFIG</code>. The saved original Shell is reinstalled and SHA-256-verified before the AFTER snapshot.</p>
+      <p class="muted small">This is a temporary privileged-package change, not an OS downgrade. The app records a separate rollback record before touching the Shell. ${compatReady ? "Tested on Quest 2 build 52371960023100150." : "The bundled compatibility Shell files were not found in this build."}</p>
+    </section>
     ${callout("warning", "Keep this app open while it runs", "Quit is blocked during the capture and restoration. If the app is interrupted, a pending rollback record lets it offer a restore on the next launch.")}
     <div class="button-row"><button class="btn big" data-action="backDiagnosis">Back</button><span class="grow"></span>
       <button class="btn primary big" data-action="startRecovery">Enable gate & start ${state.windowSeconds}s capture</button></div>`;
@@ -254,7 +394,9 @@ function renderCapturing() {
   let title, detail;
   if (stage === "readingGate") { title = "Reading the original DeviceConfig value"; detail = "The value is recorded before anything is changed so it can be restored exactly."; }
   else if (stage === "enablingGate") { title = "Temporarily enabling the pairing-recovery gate"; detail = "This should only take a moment. If Horizon blocks the key, the app reports it and puts the original value back."; }
+  else if (stage === "installingShell") { title = "Installing the Horizon v2.10 compatibility Shell"; detail = "The current Shell is backed up first. The app then installs the bundled signed v2.9 Shell and verifies that WRITE_DEVICE_CONFIG is granted. The original Shell will be restored and hash-verified after the gate is restored."; }
   else if (stage === "restoringGate") { title = "Restoring the original DeviceConfig value"; detail = "The pairing window has ended. The original value is being put back and read back for verification."; }
+  else if (stage === "restoringShell") { title = "Restoring and verifying the original Shell"; detail = "The saved original Shell APK is being reinstalled. The app then hashes the installed Shell and requires it to match the saved backup before it takes the AFTER snapshot."; }
   else if (stage === "readingAfter") { title = "Reading the controller's updated state"; detail = "Waiting a few seconds for the controller state to settle, then requesting a fresh OVRRemoteService dump."; }
   else if (stage === "evaluating") { title = "Evaluating the evidence and writing the report"; detail = "Checking pairing success, connection, tracking, running state, rejection status, and gate restoration."; }
   else { title = "CAPTURE IS RUNNING NOW"; detail = "Logcat on the headset is recording the pairing exchange."; }
@@ -276,10 +418,17 @@ function renderResult() {
   const pass = state.finalResult === "PASS";
   const a = out.after;
   const chk = (ok, title, detail) => `<div class="check-row"><span class="${ok ? "check-ok" : "check-bad"}">${ok ? "✓" : "✕"}</span><div><strong>${esc(title)}</strong><p class="muted small">${esc(detail)}</p></div></div>`;
+  const hasPending = !!(state.pendingGate || state.pendingShell);
+  const canRetryCompat = !!(out.gateError && /Horizon OS rejected/i.test(out.gateError) && !out.shellUsed && !out.shellError && out.gateRestored && state.pathsInfo && state.pathsInfo.compatAvailable && !hasPending);
   return `<div class="result-head"><span class="result-icon ${pass ? "pass" : "review"}">${pass ? "✓" : "!"}</span><div><h2>${pass ? "Recovery PASS" : "Review required"}</h2>
-      <p class="lede">${pass ? "The captured pairing evidence passed every check and the original DeviceConfig value was restored and verified." : "Not every PASS criterion was met. The files were kept for review. Do not assume the controller is fixed just because the run finished."}</p></div></div>
-    ${out.gateError ? callout("danger", "Horizon rejected the pairing-recovery gate", out.gateError) : (out.errorMessage ? callout("warning", "Recovery note", out.errorMessage) : "")}
+      <p class="lede">${pass ? "The captured pairing evidence passed every check and the original DeviceConfig value was restored and verified." + (out.shellUsed ? " The original Shell was also reinstalled and hash-verified." : "") : "Not every PASS criterion was met. The files were kept for review. Do not assume the controller is fixed just because the run finished."}</p></div></div>
+    ${out.gateError ? callout("danger", "Horizon rejected the pairing-recovery gate", out.gateError) : ""}
+    ${out.errorMessage && out.errorMessage !== out.gateError ? callout("warning", "Recovery note", out.errorMessage) : ""}
     ${!out.gateRestored && state.pendingGate ? callout("danger", "The original setting is not verified", "A rollback record was kept. Go to the Connection screen and use Restore original value before another recovery.") : ""}
+    ${out.shellUsed && out.shellRestored === true ? callout("success", "Horizon v2.10 compatibility Shell restored", "The temporary compatibility Shell was replaced with your saved original Shell; the SHA-256 matched the backup.") : ""}
+    ${out.shellUsed && out.shellRestored === false ? (out.gateRestored
+      ? callout("danger", "Original Shell is not verified", "The compatibility Shell rollback did not complete. Go to the Connection screen and restore the original Shell before you reconnect the controller.")
+      : callout("warning", "Compatibility Shell kept in place", "The DeviceConfig gate was not verified, so the compatibility Shell was deliberately left installed. On the Connection screen, restore the gate first, then restore the original Shell.")) : ""}
     ${card("What the evidence says", `
       ${chk(out.pairSuccess, "Pairing succeeded in the captured log", "cms_secure_pair_success, Secure pairing result: true, KeyExchange succeeded, or a positive Successfully paired line")}
       ${chk(a.active, "Controller is Active", "Status: Active")}
@@ -288,10 +437,12 @@ function renderResult() {
       ${chk(a.running, "Controller state is Running", "Current state: Running")}
       ${chk(!a.securityRejection, "No SECURITY_REJECTION in AFTER", "The selected controller block no longer contains this rejection")}
       ${chk(a.gateRestored, "Original DeviceConfig value restored", "Original [" + out.originalGate + "] → read back [" + out.restoredGate + "]")}
+      ${out.shellUsed ? chk(out.shellRestored === true, "Compatibility Shell restored and hash-verified", "The saved original Shell APK was reinstalled and its SHA-256 matched the backup") : ""}
     `)}
     ${state.paths ? card("Saved files", `<p class="mono small muted">${esc(state.paths.directory)}</p><p class="small">QuestPro_Recovery_Report · QuestPro_BEFORE · QuestPro_AFTER · QuestPro_PAIRING</p>`) : ""}
     <div class="button-row"><button class="btn big" data-action="showFiles">📁 Show saved files in Finder</button><span class="grow"></span>
-      <button class="${state.pendingGate ? "btn primary" : "btn"} big" data-action="${state.pendingGate ? "backConnect" : "runAgain"}">${state.pendingGate ? "Go to Connection to restore" : "Run again"}</button></div>
+      ${canRetryCompat ? `<button class="btn primary big" data-action="retryWithCompat">Retry with v2.10 compatibility Shell</button>` : ""}
+      <button class="btn ${hasPending ? "primary" : ""} big" data-action="${hasPending ? "backConnect" : "runAgain"}">${hasPending ? "Go to Connection to restore" : (canRetryCompat ? "Start over" : "Run again")}</button></div>
     <p class="muted small">Share the report and logs privately. They can contain device IDs or serial numbers. If Meta offers an official controller update, let it finish and do not interrupt it.</p>`;
 }
 
@@ -311,12 +462,24 @@ function render() {
 
 async function loadPending() {
   if (!state.pathsInfo) return;
+  state.pendingGate = null;
+  state.pendingShell = null;
   const r = await api.readFile(state.pathsInfo.pending);
-  if (!r.ok) { state.pendingGate = null; return; }
-  try {
-    const p = JSON.parse(r.text);
-    state.pendingGate = p && p.serial && typeof p.originalGate === "string" ? p : null;
-  } catch { state.pendingGate = null; }
+  if (r.ok) {
+    try {
+      const p = JSON.parse(r.text);
+      state.pendingGate = p && p.serial && typeof p.originalGate === "string" ? p : null;
+    } catch { state.pendingGate = null; }
+  }
+  if (state.pathsInfo.pendingShell) {
+    const s = await api.readFile(state.pathsInfo.pendingShell);
+    if (s.ok) {
+      try {
+        const p = JSON.parse(s.text);
+        state.pendingShell = p && p.serial && p.backupPath && p.backupHash ? p : null;
+      } catch { state.pendingShell = null; }
+    }
+  }
 }
 
 async function refreshConnection() {
@@ -368,6 +531,7 @@ async function restorePending() {
   const dev = state.devices.find((d) => d.serial === p.serial && d.state === "device");
   if (!dev) { state.pendingMessage = "Reconnect the headset from the interrupted recovery (" + p.serial + ") and select it first."; render(); return; }
   state.busy = true; state.error = null; state.pendingMessage = ""; render();
+  await api.setBusy(true);
   try {
     const rr = await api.runAdb(state.adbPath, p.serial, core.restoreArguments(p.originalGate));
     const read = await api.runAdb(state.adbPath, p.serial, ["shell", "device_config", "get", core.NAMESPACE, core.GATE_KEY]);
@@ -382,9 +546,37 @@ async function restorePending() {
     }
   } catch (e) { state.pendingMessage = String(e.message || e); }
   state.busy = false;
+  await api.setBusy(false);
   await loadPending();
   render();
 }
+
+async function restorePendingShell() {
+  const p = state.pendingShell;
+  if (!p || !state.adbPath) return;
+  if (state.pendingGate) { state.pendingShellMessage = "Restore the original DeviceConfig value first."; render(); return; }
+  const dev = state.devices.find((d) => d.serial === p.serial && d.state === "device");
+  if (!dev) { state.pendingShellMessage = "Reconnect and select headset " + p.serial + " first."; render(); return; }
+  state.busy = true; state.error = null; state.pendingShellMessage = ""; render();
+  await api.setBusy(true);
+  try {
+    const result = await restoreShellFromRecord(state.adbPath, p.serial, p, async (...lines) => {
+      await api.writeFile(joinFsPath(state.pathsInfo.userData, "shell-restore.log"), lines.join("\n") + "\n", true);
+    });
+    if (result.ok) {
+      await api.removeFile(state.pathsInfo.pendingShell);
+      state.pendingShell = null;
+      state.pendingShellMessage = "Original Shell restored and hash-verified: " + result.hash;
+    } else {
+      state.pendingShellMessage = "Shell restoration could not be verified: " + result.error;
+    }
+  } catch (e) { state.pendingShellMessage = String(e.message || e); }
+  state.busy = false;
+  await api.setBusy(false);
+  await loadPending();
+  render();
+}
+
 
 async function runDiagnosis() {
   if (state.busy || !state.side) return;
@@ -397,7 +589,7 @@ async function runDiagnosis() {
     const block = core.controllerBlock(beforeText, state.side);
     const sig = core.signature(block);
     const reportLines = [
-      "Quest Pro Controller Recovery — Electron 1.0", `STARTED=${new Date().toISOString()}`,
+      `Quest Pro Controller Recovery — Electron ${state.pathsInfo.appVersion || "1.1.0"}`, `STARTED=${new Date().toISOString()}`,
       `ADB=${state.adbPath}`, `DEVICE=${state.selectedSerial}`, `SIDE=${state.side}`,
       `BEFORE_EXIT=${res.exitCode}`, "", "=== BEFORE ===", block, "",
       `BEFORE_SECURITY_REJECTION=${sig.securityRejection}`, `BEFORE_BLOCKED=${sig.blocked}`,
@@ -419,6 +611,7 @@ async function startRecovery() {
 
   let originalGate = "", restoredGate = "", gateTouched = false, gateRestored = false;
   let gateError = null, errorMessage = null;
+  let shellRecord = null, shellUsed = false, shellRestored = null, shellError = null;
   const log = (...lines) => api.writeFile(paths.report, lines.join("\n") + "\n", true);
   const getGate = async () => {
     const res = await api.runAdb(adbPath, serial, ["shell", "device_config", "get", core.NAMESPACE, core.GATE_KEY]);
@@ -435,7 +628,7 @@ async function startRecovery() {
       originalGate = original.value;
       await log(`ORIGINAL_GATE=[${originalGate}]`);
       try {
-        await api.writeFile(state.pathsInfo.pending, JSON.stringify({ serial, originalGate, savedAt: new Date().toISOString() }, null, 2), false);
+        await writeFileChecked(state.pathsInfo.pending, JSON.stringify({ serial, originalGate, savedAt: new Date().toISOString() }, null, 2), false);
       } catch (e) {
         errorMessage = "Could not write the rollback record; the headset was not modified. " + String(e.message || e);
         await log(`ERROR=${errorMessage}`);
@@ -443,35 +636,63 @@ async function startRecovery() {
       if (!errorMessage) {
         gateTouched = true;
         state.captureStage = "enablingGate"; render();
-        const put = await api.runAdb(adbPath, serial, ["shell", "device_config", "put", core.NAMESPACE, core.GATE_KEY, "true"]);
+        let put = await api.runAdb(adbPath, serial, ["shell", "device_config", "put", core.NAMESPACE, core.GATE_KEY, "true"]);
         await log(`GATE_PUT_EXIT=${put.exitCode}`);
-        const temp = await getGate();
+        let temp = await getGate();
         await log(`TEMP_GATE=[${temp.value}]`);
-        const rejection = core.gateRejectionMessage(combined(put) + "\n" + combined(temp.res));
-        if (rejection) {
-          gateError = rejection; errorMessage = rejection; await log(`GATE_ERROR=${rejection}`);
-        } else if (temp.res.exitCode !== 0 || temp.value !== "true") {
-          gateError = errorMessage = "The recovery gate did not report true after it was enabled. " + temp.value.slice(0, 350);
-          await log(`GATE_ERROR=${gateError}`);
-        } else {
-          const clear = await api.runAdb(adbPath, serial, ["logcat", "-c"]);
-          await log(`LOGCAT_CLEAR_EXIT=${clear.exitCode}`);
-          let captureId = null;
-          try {
-            captureId = await api.startLogcat(adbPath, serial, paths.pairing, paths.pairingError);
-            await log("CAPTURE_STARTED=1");
-            state.captureStage = "capturing"; state.remaining = state.windowSeconds; render();
-            for (let remaining = state.windowSeconds; remaining > 0; remaining--) {
-              state.remaining = remaining; render();
-              await sleep(1000);
+        let rejection = core.gateRejectionMessage(combined(put) + "\n" + combined(temp.res));
+
+        if (rejection && state.useCompatShell) {
+          gateError = rejection;
+          await log("V210_SHELL_FALLBACK_REQUESTED=1");
+          state.captureStage = "installingShell"; render();
+          const fallback = await installCompatibilityShell(adbPath, serial, log);
+          shellRecord = fallback.record;
+          if (!fallback.ok) {
+            shellError = fallback.error;
+            errorMessage = "The Horizon v2.10 compatibility Shell could not be enabled: " + fallback.error;
+            await log(`SHELL_ERROR=${fallback.error}`);
+          } else {
+            shellUsed = true;
+            await log("V210_COMPAT_SHELL_IN_USE=1");
+            state.captureStage = "enablingGate"; render();
+            put = await api.runAdb(adbPath, serial, ["shell", "device_config", "put", core.NAMESPACE, core.GATE_KEY, "true"]);
+            await log(`GATE_PUT_RETRY_EXIT=${put.exitCode}`);
+            temp = await getGate();
+            await log(`TEMP_GATE_RETRY=[${temp.value}]`);
+            rejection = core.gateRejectionMessage(combined(put) + "\n" + combined(temp.res));
+            if (!rejection) gateError = null;
+          }
+        }
+
+        if (!errorMessage) {
+          if (rejection) {
+            gateError = rejection; errorMessage = rejection;
+            await log(`GATE_ERROR=${rejection}`);
+          } else if (temp.res.exitCode !== 0 || temp.value !== "true") {
+            gateError = errorMessage = "The recovery gate did not report true after it was enabled. " + temp.value.slice(0, 350);
+            await log(`GATE_ERROR=${gateError}`);
+          } else {
+            gateError = null;
+            const clear = await api.runAdb(adbPath, serial, ["logcat", "-c"]);
+            await log(`LOGCAT_CLEAR_EXIT=${clear.exitCode}`);
+            let captureId = null;
+            try {
+              captureId = await api.startLogcat(adbPath, serial, paths.pairing, paths.pairingError);
+              await log("CAPTURE_STARTED=1");
+              state.captureStage = "capturing"; state.remaining = state.windowSeconds; render();
+              for (let remaining = state.windowSeconds; remaining > 0; remaining--) {
+                state.remaining = remaining; render();
+                await sleep(1000);
+              }
+              await api.stopLogcat(captureId); captureId = null;
+              await log("CAPTURE_STOPPED=1");
+            } catch (e) {
+              errorMessage = "Could not start logcat: " + String(e.message || e);
+              await log(`ERROR=${errorMessage}`);
+            } finally {
+              if (captureId) { try { await api.stopLogcat(captureId); } catch {} }
             }
-            await api.stopLogcat(captureId); captureId = null;
-            await log("CAPTURE_STOPPED=1");
-          } catch (e) {
-            errorMessage = "Could not start logcat: " + String(e.message || e);
-            await log(`ERROR=${errorMessage}`);
-          } finally {
-            if (captureId) { try { await api.stopLogcat(captureId); } catch {} }
           }
         }
       }
@@ -504,6 +725,30 @@ async function startRecovery() {
     }
   }
 
+  if (shellRecord && !gateRestored) {
+    // The gate still needs the broad WRITE_DEVICE_CONFIG permission. Keep the compatibility
+    // Shell in place so the pending gate can be restored first (the connection screen enforces
+    // that order). The Shell rollback record stays on disk.
+    shellRestored = false;
+    await log("SHELL_RESTORE_DEFERRED=1");
+    await log("SHELL_RESTORE_DEFERRED_REASON=DeviceConfig gate not verified; compatibility Shell kept so the gate can be restored first");
+  } else if (shellRecord) {
+    state.captureStage = "restoringShell"; render();
+    const shellRestore = await restoreShellFromRecord(adbPath, serial, shellRecord, log);
+    if (shellRestore.ok) {
+      shellRestored = true;
+      await log("SHELL_RESTORED_VERIFIED=1");
+      const removed = await api.removeFile(state.pathsInfo.pendingShell);
+      if (removed && removed.ok) state.pendingShell = null;
+    } else {
+      shellRestored = false;
+      shellError = shellError ? shellError + " " + shellRestore.error : shellRestore.error;
+      errorMessage = errorMessage ? errorMessage + " " + shellRestore.error : "The original Shell could not be restored and verified: " + shellRestore.error;
+      await log(`SHELL_ERROR=${shellRestore.error}`);
+      await log(`ERROR=${errorMessage}`);
+    }
+  }
+
   state.captureStage = "readingAfter"; render();
   await sleep(3000);
   let afterRes;
@@ -525,15 +770,18 @@ async function startRecovery() {
   const after = { ...afterPlain, pairSuccess: pairEvidence };
   await log(`CMS_SECURE_PAIR_SUCCESS=${afterPlain.pairSuccess}`);
   await log(`KEY_EXCHANGE_SUCCESS=${rekey}`);
+  await log(`SHELL_USED=${shellUsed}`);
+  if (shellRecord) await log(`SHELL_RESTORED=${shellRestored === true}`);
   await log("", "=== AFTER ===", afterBlock, "",
     `AFTER_ACTIVE=${after.active}`, `AFTER_CONNECTED=${after.connected}`, `AFTER_POSITION=${after.trackingPosition}`,
     `AFTER_RUNNING=${after.running}`, `AFTER_SECURITY_REJECTION=${after.securityRejection}`,
     `GATE_RESTORED=${after.gateRestored}`);
-  const finalResult = core.afterPassed(after) ? "PASS" : "REVIEW_REQUIRED";
+  const passed = core.afterPassed(after) && !errorMessage && shellRestored !== false;
+  const finalResult = passed ? "PASS" : "REVIEW_REQUIRED";
   await log(`FINAL_RESULT=${finalResult}`);
   if (errorMessage) await log(`ERROR_DETAIL=${errorMessage}`);
 
-  state.outcome = { after, finalResult, gateRestored, gateError, errorMessage, originalGate, restoredGate, pairSuccess: pairEvidence };
+  state.outcome = { after, finalResult, gateRestored, gateError, errorMessage, originalGate, restoredGate, pairSuccess: pairEvidence, shellUsed, shellRestored, shellError };
   state.finalResult = finalResult;
   state.phase = "result"; state.busy = false;
   await api.setBusy(false);
@@ -541,7 +789,27 @@ async function startRecovery() {
   render();
 }
 
+async function retryWithCompat() {
+  if (state.busy || state.phase !== "result") return;
+  if (!state.pathsInfo || !state.pathsInfo.compatAvailable) {
+    state.error = "The bundled compatibility Shell files are not available in this build.";
+    render();
+    return;
+  }
+  state.useCompatShell = true;
+  state.outcome = null;
+  state.finalResult = null;
+  state.error = null;
+  state.captureStage = "";
+  state.remaining = 0;
+  state.phase = "ready";
+  if (state.paths) await api.writeFile(state.paths.report, "RETRY_WITH_V210_COMPAT_SHELL=1\n", true);
+  render();
+}
+
 function resetRun() {
+  if (state.pendingGate || state.pendingShell) { state.phase = "connect"; render(); return; }
+  state.useCompatShell = false;
   state.phase = "choose";
   state.paths = null; state.signature = null; state.beforeBlock = ""; state.override = "";
   state.outcome = null; state.finalResult = null; state.captureStage = ""; state.remaining = 0; state.error = null;
@@ -573,7 +841,9 @@ app.addEventListener("click", async (event) => {
     case "startRecovery": startRecovery(); break;
     case "showFiles": if (state.paths) api.showItemInFolder(state.paths.report); break;
     case "runAgain": resetRun(); break;
+    case "retryWithCompat": retryWithCompat(); break;
     case "restorePending": restorePending(); break;
+    case "restorePendingShell": restorePendingShell(); break;
   }
 });
 
@@ -602,6 +872,11 @@ app.addEventListener("change", (event) => {
     event.target.value = state.windowSeconds;
     const btn = document.querySelector('[data-action="startRecovery"]');
     if (btn) btn.textContent = "Enable gate & start " + state.windowSeconds + "s capture";
+  }
+  if (event.target.id === "compatShellToggle") {
+    state.useCompatShell = event.target.checked;
+    const box = event.target.closest(".compat-box");
+    if (box) box.classList.toggle("on", state.useCompatShell);
   }
 });
 

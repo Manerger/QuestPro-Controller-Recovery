@@ -191,6 +191,16 @@ summary { cursor: pointer; }
 details pre { white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow: auto; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; font-size: 12px; color: var(--text); }
 
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.compat-box {
+  background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius);
+  padding: 16px 20px; margin: 16px 0;
+}
+.compat-box.on { border: 1px solid var(--accent); box-shadow: 0 0 0 3px rgba(36,87,202,.10); }
+.compat-box.unavailable { opacity: .72; }
+.compat-label { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.compat-label input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--accent); flex: 0 0 18px; }
+.compat-box p { margin-top: 8px; }
+.compat-box code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .95em; }
 .capture-card { padding: 24px; }
 .timer-row { display: flex; align-items: center; gap: 24px; margin: 6px 0 22px; }
 .timer {

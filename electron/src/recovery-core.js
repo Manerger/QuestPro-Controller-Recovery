@@ -7,6 +7,8 @@
 
   const NAMESPACE = "oculus_shared_os_services";
   const GATE_KEY = "oculus_mobile_bypass_permissive_pairing";
+  const COMPAT_SHELL_NAME = "Shell-v2.9-52322490022300150.apk";
+  const COMPAT_SHELL_SHA256 = "a9a90f8d5b8bc2dc23a774ae6ab81efd15dd6d2f0e61323f03d230b494c8055f";
 
   function regExpMatches(pattern, text) {
     return new RegExp(pattern, "i").test(text);
@@ -173,6 +175,40 @@
     return regExpMatches("KeyExchange succeeded", pairLog) || regExpMatches("Peer cert valid\\?:\\s*true", pairLog);
   }
 
+  /** Parse the package:/data/.../base.apk line printed by `pm path com.android.shell`. */
+  function parseShellApkPath(output) {
+    const candidates = [];
+    for (const rawLine of normalizedLines(output)) {
+      const line = rawLine.trim();
+      if (!line.startsWith("package:")) continue;
+      const candidate = line.slice("package:".length).trim();
+      if (candidate.startsWith("/") && candidate.endsWith(".apk")) candidates.push(candidate);
+    }
+    return candidates.find((value) => value.endsWith("/base.apk")) || candidates[0] || null;
+  }
+
+  /*
+   * dumpsys package lists both WRITE_DEVICE_CONFIG and WRITE_ALLOWLISTED_DEVICE_CONFIG.
+   * Find the granted=true line for the exact broad permission, not its allowlisted sibling.
+   */
+  function shellHasWriteDeviceConfig(dumpsys) {
+    for (const rawLine of normalizedLines(dumpsys)) {
+      const line = rawLine.trim();
+      if (!line.startsWith("android.permission.WRITE_DEVICE_CONFIG:")) continue;
+      if (/\bgranted=true\b/i.test(line)) return true;
+    }
+    return false;
+  }
+
+  function shellInstallSucceeded(output) {
+    return normalizedLines(output).some((line) => line.trim() === "Success");
+  }
+
+  function parseSha256(output) {
+    const match = String(output || "").match(/\b([0-9a-f]{64})\b/i);
+    return match ? match[1].toLowerCase() : null;
+  }
+
   function sanitizePem(pem) {
     return String(pem || "").replace(/\s+/g, " ").trim();
   }
@@ -180,6 +216,8 @@
   return {
     NAMESPACE,
     GATE_KEY,
+    COMPAT_SHELL_NAME,
+    COMPAT_SHELL_SHA256,
     regExpMatches,
     normalizedLines,
     controllerBlock,
@@ -197,6 +235,10 @@
     afterPassed,
     isOtaInProgress,
     keyExchangeSucceeded,
+    parseShellApkPath,
+    shellHasWriteDeviceConfig,
+    shellInstallSucceeded,
+    parseSha256,
     sanitizePem,
   };
 });

@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld("desktop", {
   startLogcat: (adbPath, serial, outputPath, errorPath) =>
     ipcRenderer.invoke("adb:startLogcat", adbPath, serial, outputPath, errorPath),
   stopLogcat: (id) => ipcRenderer.invoke("adb:stopLogcat", id),
+  captureAdbToFile: (adbPath, serial, args, outputPath) =>
+    ipcRenderer.invoke("adb:captureToFile", adbPath, serial, args, outputPath),
   makeReportPaths: () => ipcRenderer.invoke("report:makePaths"),
   pathsInfo: () => ipcRenderer.invoke("paths:info"),
   readFile: (filePath) => ipcRenderer.invoke("file:read", filePath),
@@ -16,6 +18,7 @@ contextBridge.exposeInMainWorld("desktop", {
     ipcRenderer.invoke("file:write", filePath, text, append),
   fileExists: (filePath) => ipcRenderer.invoke("file:exists", filePath),
   removeFile: (filePath) => ipcRenderer.invoke("file:remove", filePath),
+  sha256File: (filePath) => ipcRenderer.invoke("file:sha256", filePath),
   showItemInFolder: (filePath) => ipcRenderer.invoke("shell:showItem", filePath),
   installPlatformTools: () => ipcRenderer.invoke("tools:install"),
   setBusy: (value) => ipcRenderer.invoke("app:setBusy", value),
