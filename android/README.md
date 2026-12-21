@@ -44,3 +44,12 @@ The implementation mirrors the desktop flow, including the `RECOVER` override
 and explicit `SecurityException` reporting. The v2.10 compatibility Shell
 workaround is a desktop-side procedure; if Horizon rejects the gate on the
 current OS build, the app will report it and leave the gate untouched.
+
+## Horizon OS v2.10 compatibility Shell
+
+If the gate write is rejected with `SecurityException`, apply the tested
+compatibility Shell from a computer first — see
+[`../compat/horizon-v210`](../compat/horizon-v210/README.md). The Android app
+does not install that privileged package itself; it reports the allowlist
+rejection and restores the original gate. Restore the original Shell after
+the recovery.

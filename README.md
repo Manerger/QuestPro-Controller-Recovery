@@ -1,18 +1,187 @@
-# Quest Pro Controller Recovery
+<div align="center">
 
-A native macOS port of the community [QuestPro-Controller-Recovery](https://github.com/moneymag14/QuestPro-Controller-Recovery) Windows utility (v1.3.3 beta, built around the v1.2 recovery core).
+# 🎮 Quest Pro Controller Recovery
 
-It is intended for Meta Quest Touch Pro controllers that pair-fail with a secure-pairing error — for example a log that says `Peer cert valid?: false`, `LOCAL_SECURITY_REJECTION`, or `cms_secure_pair_rejection`. It reproduces the upstream workaround through ADB, with a guided macOS app in place of the PowerShell wizard.
+**Bring a pair-failing Meta Quest Touch Pro controller back — no firmware flashing.**
 
-> Independent community tool. Not affiliated with Meta. No firmware is flashed.
+A community-built, rollback-safe recovery app for macOS, Windows, Linux, and Android.
+It turns the upstream ADB workaround into a guided tool with strict checks and a full report.
 
-## Cross-platform builds
+![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20Android-2457CA?style=flat-square)
+![Status](https://img.shields.io/badge/live%20tested-Quest%202%20Touch%20Pro-11865A?style=flat-square)
+![Firmware flashing](https://img.shields.io/badge/firmware%20flashing-none-5B6478?style=flat-square)
 
-- **macOS native app** — the original SwiftUI build described below.
-- **Electron desktop app** — macOS, Windows, and Linux; see [`electron/README.md`](electron/README.md). Build with `cd electron && npm install && npm test && npm start`.
-  - Ready builds: [macOS arm64](dist/QuestPro-Controller-Recovery-Electron-macOS-arm64.zip), [Windows x64](dist/QuestPro-Controller-Recovery-Electron-Windows-x64.zip), [Linux x64](dist/QuestPro-Controller-Recovery-Electron-Linux-x64.zip).
-- **Android USB-host companion** — a separate native Android app that uses USB-C OTG and AdbLib, no desktop required; see [`android/README.md`](android/README.md). Build with `bash android/build.sh` (JDK 17/21 and Android SDK 36). The debug-signed APK is [here](dist/QuestPro-Controller-Recovery-Android-USBHost.apk).
-- **iPhone** — the recovery cannot run there: iOS does not expose USB host/ADB access to apps. A phone browser/PWA could only show reports or instructions.
+[Download](#download) · [v2.10 Shell fix](#latest-horizon-os-v210--the-fix-that-worked) · [How it works](#how-it-works) · [Safety](#safety--rollback) · [Build from source](#build-from-source)
+
+<img src="docs/screenshots/electron-connect.png" width="760" alt="Quest Pro Controller Recovery desktop app connection screen">
+
+</div>
+
+> [!WARNING]
+> **Independent community tool — not affiliated with Meta.** This is the upstream
+> community workaround, not an official repair, and it is not guaranteed to fix every
+> controller. It does not flash firmware, certificates, or the OS image. Read
+> [Safety & rollback](#safety--rollback) before you start.
+
+---
+
+## Download
+
+Grab every build from the [latest release](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/latest)
+alongside its SHA-256 checksums.
+
+| Platform | Build | Download |
+| --- | --- | --- |
+| **macOS · Apple silicon** | Electron desktop | [Arm64 ZIP](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/latest/download/QuestPro-Controller-Recovery-Electron-macOS-arm64.zip) |
+| **macOS · Intel** | Electron desktop | [x64 ZIP](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/latest/download/QuestPro-Controller-Recovery-Electron-macOS-x64.zip) |
+| **Windows 10/11 · x64** | Electron desktop | [Portable ZIP](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/latest/download/QuestPro-Controller-Recovery-Electron-Windows-x64.zip) |
+| **Linux · x64** | Electron desktop | [AppImage](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/latest/download/QuestPro-Controller-Recovery-Electron-Linux-x64.AppImage) · [Portable ZIP](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/latest/download/QuestPro-Controller-Recovery-Electron-Linux-x64.zip) |
+| **Android 8+ · USB-C OTG** | Native USB-host companion | [APK](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/latest/download/QuestPro-Controller-Recovery-Android-USBHost.apk) |
+| **macOS 13+ · universal** | Native SwiftUI app | [Universal ZIP](https://github.com/Manerger/QuestPro-Controller-Recovery/releases/latest/download/QuestPro-Controller-Recovery-macOS.zip) |
+
+The desktop archives are **portable**: unzip and launch the executable inside.
+On Linux, make the AppImage executable (`chmod +x file.AppImage`) and run it.
+The builds are not code-signed or notarized, so macOS Gatekeeper and Windows
+SmartScreen may ask you to confirm. On macOS, use Finder → right-click → **Open**.
+
+> **iPhone is not supported.** iOS does not expose USB host or ADB access to
+> apps, so the recovery cannot run there. Electron covers desktop OSes only.
+
+---
+
+## Latest Horizon OS v2.10 — the fix that worked
+
+Horizon OS v2.10 started returning a `SecurityException` when the recovery tried
+to write the pairing gate: `com.android.shell` had lost the broad
+`WRITE_DEVICE_CONFIG` permission. Upstream issue
+[#3](https://github.com/moneymag14/QuestPro-Controller-Recovery/issues/3) tracks
+that restriction.
+
+**This repository includes the exact compatibility Shell swap that succeeded
+on a real Quest 2 running build `52371960023100150`.**
+
+- [`compat/horizon-v210/README.md`](compat/horizon-v210/README.md) — instructions
+- `apply.sh` / `restore.sh` — apply and revert with ADB
+- `Shell-v2.9-52322490022300150.apk` — signed v2.9 Shell that still requests the permission
+- `Shell-original-52371960023100150.apk` — the original Shell saved from the test headset
+- `SHA256SUMS.txt` — checksums for both APKs
+
+```bash
+# From compat/horizon-v210/ with the Quest connected over ADB
+./apply.sh      # temporarily install the signed v2.9 compatibility Shell
+# Run the recovery app now
+./restore.sh    # reinstall the original Shell and print the current gate value
+```
+
+**Tested live:** on the Quest 2 running v2.10, the right Touch Pro reached
+`Status: Active`, `TrackingStatus: POSITION`, `Tracking Level: 6dof`, and
+`Current state: Running` with no `SECURITY_REJECTION`. The gate was restored to
+`false` and the original Shell was reinstalled afterward.
+
+> [!IMPORTANT]
+> The Shell swap is **manual in v1.0.0**. The Electron, SwiftUI, and Android
+> apps include the normal gate flow and its rollback protection, but they do not
+> automatically install a system package. Apply the compatibility Shell first
+> on an affected v2.10 build, then use the app. Restore the original Shell as
+> soon as recovery finishes — it is a privileged-package change, not a full OS
+> downgrade.
+
+If the controller starts an official OTA after pairing, **let it finish** and run
+a second pass. The first pass's gate was restored before the post-OTA key
+exchange, so the controller can reject itself again. The Electron and Android
+apps recognise a later `KeyExchange succeeded` / `Peer cert valid?: true` as
+pairing evidence when the AFTER state is healthy.
+
+Read the full analysis in [`docs/LATEST_HORIZON_WORKAROUND.md`](docs/LATEST_HORIZON_WORKAROUND.md).
+
+---
+
+## What it fixes
+
+For Quest Touch Pro controllers whose pairing fails with the known secure-pairing
+signature:
+
+```
+Peer cert valid?: false
+LOCAL_SECURITY_REJECTION
+cms_secure_pair_rejection
+Status: Blocked
+TrackingStatus: NONE
+```
+
+The app reads `OVRRemoteService`, finds the selected controller block, and checks
+for `SECURITY_REJECTION`, **Blocked**, and `TrackingStatus: NONE` together. If the
+full signature is absent it asks you to type `RECOVER` — the same override as the
+upstream tool, not a recommendation.
+
+It is **not** a direct controller interface. It works through ADB on the headset
+and cannot repair every failure (for example, upstream issue
+[#2](https://github.com/moneymag14/QuestPro-Controller-Recovery/issues/2) reports
+a left-controller boot loop that did not recover). It does not repair hardware
+damage.
+
+---
+
+## How it works
+
+The flow is the upstream recovery sequence with a guided UI and explicit checks:
+
+1. **BEFORE snapshot** — read `dumpsys OVRRemoteService` and keep the untouched
+   output for the selected side.
+2. **Check the signature** — `SECURITY_REJECTION` + blocked + `TrackingStatus: NONE`.
+3. **Record the gate** — save the exact value of:
+
+   ```
+   oculus_shared_os_services / oculus_mobile_bypass_permissive_pairing
+   ```
+
+   A pending-rollback record is persisted *before* changing anything.
+4. **Enable temporarily** — put `true`, read it back as `true`.
+5. **Capture the pairing window** — clear logcat, start `logcat -v threadtime`,
+   and show a countdown (60 s default).
+6. **Start pairing in the Meta Horizon phone app** — not in the desktop app.
+   On the phone: **Menu → Devices → your headset → Headset settings → Controllers
+   → Pair new controller**. Hold **Meta/Oculus + B** on the right controller
+   (or **Menu + Y** on the left) when prompted. See Meta's
+   [current controller pairing help](https://www.meta.com/en-gb/help/quest/967070027432609/).
+7. **Restore and read back** — delete the key when the original was `null`,
+   otherwise put the saved value, then verify it. Only then is the pending
+   record cleared.
+8. **AFTER snapshot and report** — save the evidence and mark the run
+   `PASS` or `REVIEW_REQUIRED`.
+
+**PASS requires all of:** pairing success (or a post-OTA key exchange) in the
+log; `Status: Active`; `CONNECTED_ACTIVE` or `CONNECTED_INACTIVE`;
+`TrackingStatus: POSITION`; `Current state: Running`; no `SECURITY_REJECTION`;
+and a verified gate restoration. Anything else is `REVIEW_REQUIRED`.
+
+### Reports
+
+Reports use plain text: `QuestPro_Recovery_Report_<stamp>.txt`, `QuestPro_BEFORE_<stamp>.txt`,
+`QuestPro_AFTER_<stamp>.txt`, `QuestPro_PAIRING_<stamp>.txt`, and the pairing stderr.
+The Electron app stores them under your Documents folder; Android stores them under
+the app's external files directory. The report lists every check and saved gate value.
+**Share reports privately** — logs can contain device identifiers.
+
+---
+
+## Cross-platform details
+
+| Build | Runs on | Validation |
+| --- | --- | --- |
+| **Electron desktop** | macOS, Windows, Linux | 9 core tests pass. Packaged and smoke-launched on macOS; Intel macOS, Windows, and Linux bundles were built but not launched on separate hardware. |
+| **Native SwiftUI** | macOS 13+, universal arm64 + x86_64 | 69 recovery-core + 23 ViewModel-flow checks. Live Apple-silicon test. Intel slice not run on separate Intel hardware. |
+| **Android USB-host** | Android 8+, USB-C OTG host | 7 unit tests pass; debug-signed APK compiled with SDK 36. No Android phone was attached here, so the physical USB-host path is **not hardware-tested**. |
+| **iPhone** | — | Not possible: iOS grants no USB host/ADB access to apps. |
+
+The Electron app finds ADB in PATH, Homebrew, the Android SDK, or its own data
+folder. If none exists it can download Google's official Platform Tools for the
+current OS. It has a locked-down renderer (`nodeIntegration: false`,
+`contextIsolation: true`). Detailed build notes: [`electron/README.md`](electron/README.md)
+and [`android/README.md`](android/README.md).
+
+The native macOS app is the original SwiftUI build and remains available for
+macOS 13+ as a universal binary. Screens:
 
 | Connect | Diagnosis |
 | --- | --- |
@@ -20,160 +189,86 @@ It is intended for Meta Quest Touch Pro controllers that pair-fail with a secure
 | **Capture** | **Result** |
 | ![Capture screen](docs/screenshots/capturing.png) | ![Result screen](docs/screenshots/result-pass.png) |
 
-## Quick start
+---
 
-A ready-to-run build is included at [`dist/QuestPro-Controller-Recovery-macOS.zip`](dist/QuestPro-Controller-Recovery-macOS.zip). Or build it yourself with `bash build.sh`.
+## Safety & rollback
 
-1. Unzip the archive and move **Quest Pro Controller Recovery.app** to Applications (optional).
-2. Connect the Quest Pro by a data-capable USB cable. Unlock the headset.
-3. Make sure **Developer Mode** is enabled and **USB debugging** is authorized. On the headset, approve the USB debugging prompt (choose *Always allow from this computer*).
-4. Open the app. It searches for ADB in Homebrew, the Android SDK, and its own Application Support folder. If none is found, the app can download Google's official macOS Platform Tools into Application Support — no administrator password or PATH change is needed.
-5. Follow the steps: choose the failing controller and review the BEFORE snapshot. When the app reaches the countdown, start the pairing attempt in the **Meta Horizon phone app on your phone** — Menu → Devices → your headset → Headset settings → Controllers → Pair new controller — not in this Mac app.
+This repository's normal flow does **not** flash firmware, copy controller
+certificates, serials, or identities, patch Meta apps, or change the bootloader.
+The optional v2.10 compatibility Shell swap is the only privileged-package change
+and must be reverted with `restore.sh` (or the instructions in
+[`compat/horizon-v210`](compat/horizon-v210/README.md)).
 
-   Meta's [current Touch-controller pairing help](https://www.meta.com/en-gb/help/quest/967070027432609/) uses that phone-app sequence. Pairing is **not** started from the Mac app or the headset's internal settings screen.
+The only DeviceConfig control is the temporary gate, restored and verified after
+each run. The pending record is cleared only after the read-back matches the
+original value. The desktop apps block quitting during capture and restoration.
+After an interruption, relaunch the app and use **Restore original value** before
+another attempt.
 
-The app is **ad-hoc signed, not notarized**. Because it is built locally, it normally opens directly. If macOS attaches a Gatekeeper warning to a downloaded copy, use Finder's **Open** context-menu action for this app, or build it yourself from source.
-
-Do not deliberately unpair or reset a working controller to test this. If Meta Horizon starts an official controller update, let it finish and do not interrupt it.
-
-## What the app does
-
-The workflow is the upstream recovery sequence, not a new firmware or certificate bypass:
-
-1. **BEFORE:** Read `dumpsys OVRRemoteService` and extract only the selected controller's block.
-2. Check the known pattern: `SECURITY_REJECTION`, a blocked controller, and `TrackingStatus: NONE`. If the full pattern is absent, the app requires typing `RECOVER` before continuing, just like the Windows tool.
-3. Read and preserve the exact value of:
-
-   ```
-   oculus_shared_os_services / oculus_mobile_bypass_permissive_pairing
-   ```
-
-4. Write a crash-safe rollback record, then run:
-
-   ```
-   adb shell device_config put oculus_shared_os_services oculus_mobile_bypass_permissive_pairing true
-   ```
-
-5. Clear old logcat, start `logcat -v threadtime`, and show a countdown (60 seconds by default). Start the pairing attempt in the Meta Horizon phone app during this window.
-6. Put the original value back — delete the key when it was `null`, otherwise put the saved value — and read it back to verify.
-7. Wait for the controller state to settle, take an **AFTER** snapshot, and produce the upstream-style PASS / REVIEW_REQUIRED checks and report.
-
-Without the optional v2.10 Shell workaround described below, the app does **not** flash firmware, copy controller certificates, serials, or identities, patch Meta APKs, change the Quest OS image, or change the bootloader. The normal flow's only headset mutation is the temporary DeviceConfig value, which is restored and read back.
-
-## What you get on disk
-
-Reports go to:
-
-```
-~/Documents/QuestPro Controller Recovery/Reports/<timestamp>/
-```
-
-| File | Contents |
-| --- | --- |
-| `QuestPro_Recovery_Report_<timestamp>.txt` | Upstream-style fields: before/after flags, gate values, pairing result, PASS or REVIEW_REQUIRED |
-| `QuestPro_BEFORE_<timestamp>.txt` | Untouched OVRRemoteService output before any change |
-| `QuestPro_AFTER_<timestamp>.txt` | OVRRemoteService output after the attempt |
-| `QuestPro_PAIRING_<timestamp>.txt` | Full logcat capture from the pairing window |
-| `QuestPro_PAIRING_ERR_<timestamp>.txt` | Logcat stderr |
-
-The Result screen has a **Show saved files in Finder** button. Share the files privately: pairing logs can contain device IDs or serial numbers.
-
-### PASS checks
-
-PASS is deliberately strict and requires **all** of these:
-
-- pairing success in the captured log (`cms_secure_pair_success`, `Secure pairing result: true`, or a positive `Successfully paired` line);
-- `Status: Active`;
-- `ExternalStatus: CONNECTED_ACTIVE` or `CONNECTED_INACTIVE`;
-- `TrackingStatus: POSITION`;
-- `Current state: Running`;
-- no `SECURITY_REJECTION` in the AFTER block;
-- the original DeviceConfig value was read back correctly after restoration.
-
-Anything else is `REVIEW_REQUIRED`. Keep the generated files for review.
-
-## Compatibility and limits
-
-- This is the upstream community workaround. It is not guaranteed to repair every controller. In particular, upstream issue [#2](https://github.com/moneymag14/QuestPro-Controller-Recovery/issues/2) reports a left-controller boot loop that did not recover.
-- Newer Horizon OS builds may enforce a DeviceConfig allowlist and return a `SecurityException` for this key. Upstream issue [#3](https://github.com/moneymag14/QuestPro-Controller-Recovery/issues/3) documents that. The macOS port detects this wording, shows a clear explanation, restores the original value, and marks the run `REVIEW_REQUIRED` by default. A tested, temporary Shell workaround for v2.10 is documented in [`docs/LATEST_HORIZON_WORKAROUND.md`](docs/LATEST_HORIZON_WORKAROUND.md): v2.10 removed `WRITE_DEVICE_CONFIG` from `com.android.shell`, while the signed v2.9 Shell still requests it. It is a privileged-package change, not a full OS downgrade; restore the original Shell after recovery.
-- Only the accepted pairing failure signature is validated. The `RECOVER` override exists because the upstream tool also allows it; it is not a recommendation.
-- The tool needs a working ADB connection to the **headset**. It cannot talk to the controller directly.
-- The build is universal (arm64 + x86_64) for macOS 13 or later. It was built and UI-tested on Apple-silicon macOS 27; the Intel slice has not been run on separate Intel hardware. No live Quest was attached during this port's build/test session, so the real pairing path still needs a live run on your hardware.
-- Firmware image files are not required by the app. The recovery app does not flash, unpack, or upload the extracted `QPro_*` images; it only uses the headset over ADB.
-
-## Crash and interruption safety
-
-Before changing anything, the app writes:
-
-```
-~/Library/Application Support/QuestPro Controller Recovery/pending-gate.json
-```
-
-It contains the headset serial and the original DeviceConfig value. The record is removed only after restoration is read back successfully. If the app is force-quit or power is lost, the next launch shows an **Interrupted recovery needs attention** card on the connection screen with a **Restore original value** button for the matching headset.
-
-Normal Cmd-Q is blocked while a capture or restore is active. Closing the window leaves the background work running. If the original value cannot be verified after restoration, the Result screen keeps the report and sends you back to the pending-restore card; do not start another recovery until it is restored.
-
-Manual check, if the app cannot be used:
+Manual check (or if the app cannot be used):
 
 ```bash
 adb shell device_config get oculus_shared_os_services oculus_mobile_bypass_permissive_pairing
 ```
 
-Only restore the value recorded in your report/pending record. When the original was `null`, use:
+If the recorded original was `null`, restore it with:
 
 ```bash
 adb shell device_config delete oculus_shared_os_services oculus_mobile_bypass_permissive_pairing
 ```
 
-Do not guess another value. Re-run the get command and confirm it matches the recorded original.
+Never guess a replacement value: put back exactly the value in your report/pending
+record and read it back. Do not deliberately unpair a working controller to test
+this. If Meta offers an official controller update, let it finish and do not
+interrupt it.
 
-## Build and test
+---
 
-Requirements: macOS 13+ and Apple's Command Line Tools (`swiftc`, `codesign`, `lipo`, `ditto`). No Xcode project or third-party packages are needed.
+## Build from source
+
+Requires Node.js 22+ for Electron, or JDK 17/21 + Android SDK Platform 36 for Android.
 
 ```bash
+# Electron desktop
+cd electron
+npm ci
+npm test
+npm start                 # dev
+npm run dist:mac          # or dist:win / dist:linux on that OS
+
+# Native macOS app (needs Command Line Tools)
 bash build.sh
+
+# Android USB-host app
+bash android/build.sh      # tests + app-debug.apk
 ```
 
-The script:
+The repository's **Build cross-platform recovery apps** workflow packages Electron
+on macOS, Linux, and Windows and builds the Android APK. Artifacts with checksums
+are attached to releases. The root [SHA256SUMS](dist/SHA256SUMS.txt) covers local
+release copies in `dist/`.
 
-1. compiles and runs the synthetic recovery-core tests (69 checks: block parsing, signature checks, gate planning, device parsing, process capture, and complete success / failure / crash-rollback flows), then a 23-check ViewModel flow (including pending-gate restore) through a fake `adb` subprocess;
-2. builds arm64 and x86_64 slices and combines them with `lipo`;
-3. builds **Build/Quest Pro Controller Recovery.app**, ad-hoc signs it, verifies the signature;
-4. creates **Build/QuestPro-Controller-Recovery-macOS.zip** and its SHA-256 file.
-
-The release copy in `dist/` is that archive. The app's offline UI previews are in `docs/screenshots/`; they were rendered from synthetic state, not a live headset.
-
-## Source map
+### Source map
 
 | Path | Purpose |
 | --- | --- |
-| `Sources/RecoveryCore.swift` | Pure upstream-derived checks, parser, report writer, paths |
-| `Sources/RecoveryEngine.swift` | Gate read/change/restore, logcat window, AFTER checks |
-| `Sources/PendingGate.swift` | Crash-safe rollback record |
-| `Sources/ProcessRunner.swift` | Child processes and stoppable logcat capture |
-| `Sources/ADBClient.swift` | ADB discovery, official Platform Tools install, device wrapper |
-| `Sources/RecoveryViewModel.swift` | UI state machine and async operations |
-| `Sources/Views.swift` | SwiftUI screens |
-| `Sources/App.swift` | App entry point and quit guard |
-| `Tests/RecoveryCoreTests.swift` | Synthetic tests, including a fake ADB and failure paths |
-| `Tests/ViewModelFlowTests.swift` | End-to-end state-machine flow using a fake `adb` executable |
-| `build.sh` | Tests, universal build, ad-hoc signing, packaging |
-| `docs/UPSTREAM_README.md` | Unmodified upstream README from the source repository |
+| `electron/` | Electron main/preload/renderer, portable recovery core, tests |
+| `android/` | Native Kotlin/Compose USB-host app and vendored AdbLib |
+| `Sources/`, `Tests/`, `build.sh` | Native SwiftUI macOS app |
+| `compat/horizon-v210/` | Tested v2.10 Shell workaround APKs, checksums, scripts, notes |
+| `docs/LATEST_HORIZON_WORKAROUND.md` | v2.10 allowlist analysis and controller-transport research |
+| `docs/UPSTREAM_README.md` | Original upstream README |
+| `dist/` | Locally published builds and checksums |
 
-## Deliberate differences from the Windows script
+---
 
-- Native guided UI instead of a PowerShell console; multiple authorized headsets are selectable instead of relying on ADB's default device.
-- GUI apps do not inherit the shell PATH, so ADB is looked up in common Homebrew/SDK/local locations.
-- The optional Platform Tools download is the official macOS ZIP from Google, extracted under Application Support; no PATH modification.
-- A pending rollback record and an explicit **Restore original value** flow survive crashes. The upstream PowerShell `finally` cannot run after an OS crash.
-- Restoration is read back before the pending record is cleared.
-- The pairing-success check no longer treats `Successfully paired?: false` as success merely because the substring `Successfully paired` appears. (Upstream's PowerShell `-match` would match that substring; the other PASS checks still required a healthy AFTER state.)
-- `SecurityException` / allowlist denial from newer Horizon builds gets an explicit result message while still attempting restoration.
-- Reports are written alongside the app's state in `~/Documents`, not inside the script folder.
+## Credits & upstream
 
-## Upstream
+Original project: [moneymag14/QuestPro-Controller-Recovery](https://github.com/moneymag14/QuestPro-Controller-Recovery)
+(Windows PowerShell utility, v1.3.3 beta). The recovery mechanism is attributed
+to that project; this repository adds a native macOS port, a cross-platform
+Electron desktop app, and a native Android USB-host companion.
 
-Original project: <https://github.com/moneymag14/QuestPro-Controller-Recovery>
-
-The upstream commits and public release contain the Windows PowerShell core and installer. Its original README is preserved at [`docs/UPSTREAM_README.md`](docs/UPSTREAM_README.md). The recovery mechanism is attributed to that project; this repository is the macOS implementation.
+The Android app vendors [cgutman/AdbLib](https://github.com/cgutman/AdbLib) under
+its BSD-style license (see `android/adblib/LICENSE`). Meta names and product
+names belong to Meta Platforms, Inc. This is an independent community tool.

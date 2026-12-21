@@ -50,3 +50,12 @@ GitHub Actions workflow). The renderer has no native dependencies;
 Renderer has `nodeIntegration: false` and `contextIsolation: true`; the
 preload exposes a small fixed IPC API. Only local files are loaded. External
 issue links open in the system browser.
+
+## Horizon OS v2.10 compatibility Shell
+
+The app detects a DeviceConfig allowlist `SecurityException` and explains it,
+but the tested compatibility Shell swap is a **manual step**. The APKs,
+checksums, and apply/restore scripts are in
+[`../compat/horizon-v210`](../compat/horizon-v210/README.md). Apply that step
+before the capture on an affected v2.10 build, then restore the original Shell
+when recovery finishes. See [`../docs/LATEST_HORIZON_WORKAROUND.md`](../docs/LATEST_HORIZON_WORKAROUND.md).
