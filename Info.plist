@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>Quest Pro Controller Recovery</string>
+	<key>CFBundleDisplayName</key>
+	<string>Quest Pro Controller Recovery</string>
+	<key>CFBundleIdentifier</key>
+	<string>local.community.questpro-controller-recovery</string>
+	<key>CFBundleExecutable</key>
+	<string>QuestProControllerRecovery</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>LSMultipleInstancesProhibited</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>Independent macOS port of the community Quest Pro Controller Recovery utility by moneymag14.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Quest Pro Controller Recovery saves BEFORE and AFTER snapshots, pairing logs and reports in your Documents folder.</string>
+</dict>
+</plist>
